@@ -55,6 +55,7 @@ interface ClaimIssue {
 }
 
 interface ClaimLine {
+  patientId: number;
   id: number;
   patientFirstname: string | null;
   patientLastname: string | null;
@@ -369,6 +370,8 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
   const [lineForm, setLineForm] = useState({ amount: "", note: "" });
   const [lineError, setLineError] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [editLine, setEditLine] = useState<{ line: ClaimLine; policyNumber: string; authorizationCode: string; applyToPatient: boolean } | null>(null);
+  const [editError, setEditError] = useState("");
 
   const counts = useMemo(() => {
     const lines = claim?.lines ?? [];
@@ -726,8 +729,9 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
                     </td>
                     <td className="px-4 py-3 text-sm align-top">
                       {isDraft ? (
-                        l.issues.length === 0 ? (
-                          <span className="text-xs font-medium text-green-700">Ready</span>
+                        <div className="space-y-1">
+                        {l.issues.length === 0 ? (
+                          <span className="block text-xs font-medium text-green-700">Ready</span>
                         ) : (
                           <ul className="space-y-0.5">
                             {l.issues.map((i) => (
@@ -741,7 +745,17 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
                               </li>
                             ))}
                           </ul>
-                        )
+                        )}
+                          <button
+                            onClick={() => {
+                              setEditError("");
+                              setEditLine({ line: l, policyNumber: l.policyNumber ?? "", authorizationCode: l.authorizationCode ?? "", applyToPatient: true });
+                            }}
+                            className="text-xs font-semibold text-blue-600 hover:text-blue-800"
+                          >
+                            Edit line
+                          </button>
+                        </div>
                       ) : (
                         <div>
                           <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold border ${LINE_STATUS[l.status].className}`}>
@@ -857,6 +871,77 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
                 Cancel
               </button>
               <button onClick={submitLineAction} disabled={busy} className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50">
+                {busy ? "Saving..." : "Save"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal isOpen={editLine !== null} onClose={() => setEditLine(null)} title="Edit claim line">
+        {editLine && (
+          <div className="space-y-4">
+            {editError && <p className="text-sm text-red-600">{editError}</p>}
+            <p className="text-sm text-gray-600">
+              {editLine.line.patientFirstname} {editLine.line.patientLastname} · {editLine.line.description} ·{" "}
+              {new Date(editLine.line.serviceDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+            </p>
+            <label className="block text-sm font-medium text-gray-700">
+              Membership / policy number
+              <input
+                type="text"
+                value={editLine.policyNumber}
+                onChange={(e) => setEditLine({ ...editLine, policyNumber: e.target.value })}
+                className={inputClass}
+              />
+            </label>
+            {claim.lines.filter((l) => l.patientId === editLine.line.patientId).length > 1 && (
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={editLine.applyToPatient}
+                  onChange={(e) => setEditLine({ ...editLine, applyToPatient: e.target.checked })}
+                  className="h-4 w-4 rounded border-gray-300 text-blue-600"
+                />
+                Use this membership number on all of this patient&apos;s lines in the claim
+              </label>
+            )}
+            <label className="block text-sm font-medium text-gray-700">
+              Authorization code
+              <input
+                type="text"
+                value={editLine.authorizationCode}
+                onChange={(e) => setEditLine({ ...editLine, authorizationCode: e.target.value })}
+                placeholder="Code the HMO gave for this service"
+                className={inputClass}
+              />
+            </label>
+            <p className="text-xs text-gray-500">
+              Changes apply to this claim only. To correct the patient&apos;s cover for future bills, update it on the patient record.
+            </p>
+            <div className="flex justify-end gap-3">
+              <button onClick={() => setEditLine(null)} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                Cancel
+              </button>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  setEditError("");
+                  const err = await patchBatch(
+                    {
+                      action: "edit_line",
+                      chargeId: editLine.line.id,
+                      policyNumber: editLine.policyNumber,
+                      authorizationCode: editLine.authorizationCode,
+                      applyToPatient: editLine.applyToPatient,
+                    },
+                    "Line updated",
+                  );
+                  if (err) setEditError(err);
+                  else setEditLine(null);
+                }}
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
+              >
                 {busy ? "Saving..." : "Save"}
               </button>
             </div>
