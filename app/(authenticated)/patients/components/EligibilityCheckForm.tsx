@@ -34,6 +34,8 @@ export default function EligibilityCheckForm({ patientId, coverageId, onSaved, o
   const [result, setResult] = useState("eligible");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
+  const [checkedOn, setCheckedOn] = useState(today);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -44,7 +46,7 @@ export default function EligibilityCheckForm({ patientId, coverageId, onSaved, o
       const res = await fetch(`/api/patients/${patientId}/coverages/${coverageId}/eligibility`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel, result, reference, notes }),
+        body: JSON.stringify({ channel, result, reference, notes, checkedOn }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -84,6 +86,13 @@ export default function EligibilityCheckForm({ patientId, coverageId, onSaved, o
           </select>
         </label>
       </div>
+      <label className="block text-xs font-medium text-gray-600">
+        Checked on
+        <input type="date" value={checkedOn} max={today} onChange={(e) => setCheckedOn(e.target.value)} className={inputClass} />
+        {checkedOn !== today && (
+          <span className="mt-1 block font-normal text-amber-700">Logging a check done earlier. Only use the date it actually happened.</span>
+        )}
+      </label>
       <label className="block text-xs font-medium text-gray-600">
         HMO reference / officer name <span className="font-normal text-gray-400">(optional)</span>
         <input type="text" value={reference} onChange={(e) => setReference(e.target.value)} className={inputClass} />

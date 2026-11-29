@@ -46,6 +46,7 @@
     "db:migrate-referrals": "npx tsx lib/db/add-referrals.ts",
     "db:seed-test-referrers": "npx tsx lib/db/seed-test-referrers.ts",
     "db:seed-billing-scenarios": "npx tsx lib/db/seed-billing-scenarios.ts",
+    "db:seed-claims-test": "npx tsx lib/db/seed-claims-test.ts",
     "db:backfill-prescription-generics": "npx tsx lib/db/backfill-prescription-generics.ts",
     "db:fix-amlodipine-generic-split": "npx tsx lib/db/fix-amlodipine-generic-split.ts",
     "cron:subscriptions": "npx tsx lib/db/run-subscription-charges.ts",

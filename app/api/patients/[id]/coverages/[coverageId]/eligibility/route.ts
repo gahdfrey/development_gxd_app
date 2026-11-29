@@ -48,9 +48,26 @@ export async function POST(
       return NextResponse.json({ error: "Note the reason the HMO gave" }, { status: 400 });
     }
 
+    // A check done earlier (e.g. a phone call on the day of treatment) can be
+    // logged later with the date it happened. Past dates are stored at noon
+    // WAT; the audit log keeps when it was actually entered.
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
+    let checkedAt = new Date();
+    let checkedOn: string | null = null;
+    if (typeof body.checkedOn === "string" && body.checkedOn !== "" && body.checkedOn !== today) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.checkedOn) || isNaN(Date.parse(body.checkedOn))) {
+        return NextResponse.json({ error: "Enter a valid date for the check" }, { status: 400 });
+      }
+      if (body.checkedOn > today) {
+        return NextResponse.json({ error: "The check date can't be in the future" }, { status: 400 });
+      }
+      checkedOn = body.checkedOn;
+      checkedAt = new Date(`${body.checkedOn}T12:00:00+01:00`);
+    }
+
     const [check] = await db
       .insert(eligibilityChecks)
-      .values({ organisationId: orgId, coverageId, patientId, channel: body.channel, result: body.result, reference, notes, checkedBy: userId })
+      .values({ organisationId: orgId, coverageId, patientId, channel: body.channel, result: body.result, reference, notes, checkedBy: userId, checkedAt })
       .returning();
 
     void logAudit({
@@ -60,7 +77,7 @@ export async function POST(
       action: "create",
       entityType: "eligibility_check",
       entityId: check.id,
-      details: { patientId, coverageId, channel: check.channel, result: check.result },
+      details: { patientId, coverageId, channel: check.channel, result: check.result, ...(checkedOn && { checkedOn, loggedLater: true }) },
     });
 
     return NextResponse.json(check, { status: 201 });

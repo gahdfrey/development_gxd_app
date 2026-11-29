@@ -117,6 +117,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
  * PATCH /api/claims/[id] — Body: { action, ... }
  *   remove_lines { chargeIds }     draft: take lines out (back to unclaimed, unbatched)
  *   add_unbatched                  draft: pull in new unclaimed charges for the HMO/month
+ *   edit_line { chargeId, policyNumber?, authorizationCode?, applyToPatient? }
+ *                                  draft: correct a line's membership number and/or
+ *                                  authorization code. A new code is one the desk typed,
+ *                                  so it drops the link to the old authorization (and
+ *                                  its expiry). applyToPatient sets the membership
+ *                                  number on all the patient's lines in this claim.
  *   submit { submissionChannel, hmoReference?, allowErrors? }
  *                                  draft → submitted; lines → claimed; total snapshotted.
  *                                  Refused while lines have check errors unless allowErrors.
@@ -173,6 +179,49 @@ export async function PATCH(request: NextRequest, { params }: Params) {
           ))
           .returning({ id: hmoCharges.id });
         details = { added: added.length };
+        break;
+      }
+      case "edit_line": {
+        const err = draftOnly();
+        if (err) return err;
+        const chargeId = Number(body.chargeId);
+        if (!Number.isInteger(chargeId)) return NextResponse.json({ error: "Select a line" }, { status: 400 });
+        const [line] = await db
+          .select({ id: hmoCharges.id, patientId: hmoCharges.patientId, policyNumber: hmoCharges.policyNumber, authorizationCode: hmoCharges.authorizationCode })
+          .from(hmoCharges)
+          .where(and(eq(hmoCharges.id, chargeId), eq(hmoCharges.claimBatchId, batch.id), eq(hmoCharges.organisationId, orgId)))
+          .limit(1);
+        if (!line) return NextResponse.json({ error: "Line not found in this claim" }, { status: 404 });
+
+        const policyNumber = body.policyNumber !== undefined ? text(body.policyNumber) : undefined;
+        const authorizationCode = body.authorizationCode !== undefined ? text(body.authorizationCode) : undefined;
+        const policyChanged = policyNumber !== undefined && policyNumber !== line.policyNumber;
+        const codeChanged = authorizationCode !== undefined && authorizationCode !== line.authorizationCode;
+        if (!policyChanged && !codeChanged) return NextResponse.json({ error: "Nothing changed" }, { status: 400 });
+
+        await db.transaction(async (tx) => {
+          if (codeChanged) {
+            await tx
+              .update(hmoCharges)
+              .set({ authorizationCode, authorizationId: null, updatedAt: now })
+              .where(eq(hmoCharges.id, line.id));
+          }
+          if (policyChanged) {
+            await tx
+              .update(hmoCharges)
+              .set({ policyNumber, updatedAt: now })
+              .where(
+                body.applyToPatient === true
+                  ? and(eq(hmoCharges.claimBatchId, batch.id), eq(hmoCharges.patientId, line.patientId))
+                  : eq(hmoCharges.id, line.id),
+              );
+          }
+        });
+        details = {
+          chargeId: line.id,
+          ...(policyChanged && { policyNumber: { from: line.policyNumber, to: policyNumber }, applyToPatient: body.applyToPatient === true }),
+          ...(codeChanged && { authorizationCode: { from: line.authorizationCode, to: authorizationCode } }),
+        };
         break;
       }
       case "submit": {
