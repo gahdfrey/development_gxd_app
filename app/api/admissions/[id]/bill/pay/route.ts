@@ -5,14 +5,17 @@ import { admissions } from "@/lib/db/schema";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { recordAdmissionBillPayment, syncBedDayCharges } from "@/lib/billing/admissionBill";
-import { parseAmount, prepareDeskPayment } from "@/lib/billing/shifts";
+import { parseAmount, parseTenders, prepareDeskPayment } from "@/lib/billing/shifts";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { notifyPaymentReceipt } from "@/lib/messaging/events";
 
 /**
  * POST /api/admissions/[id]/bill/pay — record money received at the finance
  * desk towards an admission bill.
- *   { amount, channel: "cash" | "pos" | "transfer", posReference? }
+ *   { tenders: [{ channel: "cash" | "pos" | "transfer", amount, reference? }, ...] }
+ *   (or the older { amount, channel, posReference? } for a single channel).
+ * A split payment (part cash, part transfer…) is one payment with several
+ * tenders; the amount received is what the tenders add up to.
  * Open lines are paid off oldest-first; any remainder goes to the patient's
  * wallet as a deposit. Needs the cashier's open shift.
  */
@@ -25,7 +28,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (isNaN(id)) return NextResponse.json({ error: "Invalid admission" }, { status: 400 });
 
     const body = await request.json();
-    const amount = parseAmount(body.amount);
+    // Split payments send tenders; the amount received is their sum.
+    const tendered = body.tenders !== undefined ? parseTenders(body, null) : null;
+    if (typeof tendered === "string") return NextResponse.json({ error: tendered }, { status: 400 });
+    const amount = tendered ? tendered.reduce((s, t) => s + t.amount, 0) : parseAmount(body.amount);
     if (amount == null || amount <= 0) {
       return NextResponse.json({ error: "Enter the amount received, in whole Naira" }, { status: 400 });
     }
@@ -59,7 +65,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       action: "admission_bill.pay_desk",
       entityType: "admission",
       entityId: id,
-      details: { ...outcome, channel: desk.channel },
+      details: { ...outcome, tenders: desk.tenders },
     });
     return NextResponse.json(outcome);
   } catch (error) {

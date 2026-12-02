@@ -6,7 +6,7 @@ import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { priceBillItems, itemKey } from "@/lib/billing/pricing";
 import { settleHmoItems } from "@/lib/billing/settle";
-import { getOpenShift, prepareDeskPayment, recordDeskPayment } from "@/lib/billing/shifts";
+import { deskErrorResponse, getOpenShift, prepareDeskPayment, recordDeskPayment } from "@/lib/billing/shifts";
 
 export async function PATCH(
   req: NextRequest,
@@ -95,6 +95,7 @@ export async function PATCH(
         entityId: id,
         details: {
           paymentStatus: "paid",
+          ...(prep.desk && prep.desk.tenders.length > 1 && { tenders: prep.desk.tenders }),
           ...(priced.get(itemKey("prescription", id))?.basis === "covered" && {
             hmoAmount: priced.get(itemKey("prescription", id))!.hmoAmount,
             patientAmount: priced.get(itemKey("prescription", id))!.patientAmount,
@@ -229,6 +230,8 @@ export async function PATCH(
 
     return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
   } catch (error) {
+    const deskError = deskErrorResponse(error);
+    if (deskError) return NextResponse.json({ error: deskError.error }, { status: deskError.status });
     console.error("Error updating prescription:", error);
     return NextResponse.json({ error: "Failed to update prescription" }, { status: 500 });
   }

@@ -18,7 +18,7 @@ import { and, asc, eq, gte, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { priceBillItems, itemKey, type BillItemRef, type PricedItem } from "@/lib/billing/pricing";
 import { settleHmoItems } from "@/lib/billing/settle";
 import { creditWallet, debitWallet } from "@/lib/wallet";
-import type { DeskPaymentInput } from "@/lib/billing/shifts";
+import { insertDeskPayment, type DeskPaymentInput } from "@/lib/billing/shifts";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -334,23 +334,7 @@ export async function recordAdmissionBillPayment(
   }
   const applied = amount - remaining;
 
-  const [payment] = await tx
-    .insert(payments)
-    .values({
-      organisationId: orgId,
-      patientId,
-      amount,
-      status: "success",
-      method: "desk",
-      purpose: "bill",
-      initiatedBy: "staff",
-      confirmedBy: userId,
-      gatewayReference: `cv_admpay_${admissionId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      shiftId: desk.shiftId,
-      channel: desk.channel,
-      posReference: desk.posReference,
-    })
-    .returning({ id: payments.id });
+  const payment = { id: (await insertDeskPayment(tx, { orgId, userId, patientId, desk, referencePrefix: `cv_admpay_${admissionId}` })).paymentId };
 
   const paidLines = settled.filter((l) => (l.priced?.patientAmount ?? 0) > 0);
   if (paidLines.length) {

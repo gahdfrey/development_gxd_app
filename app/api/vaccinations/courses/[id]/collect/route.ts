@@ -6,7 +6,7 @@ import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { priceBillItems } from "@/lib/billing/pricing";
 import { settleHmoItems } from "@/lib/billing/settle";
-import { getOpenShift, prepareDeskPayment, recordDeskPayment } from "@/lib/billing/shifts";
+import { deskErrorResponse, getOpenShift, prepareDeskPayment, recordDeskPayment } from "@/lib/billing/shifts";
 import { findInFlightPaymentConflicts } from "@/lib/payments/guard";
 
 class SettleConflict extends Error {}
@@ -71,10 +71,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!settled) return NextResponse.json({ error: "Some of these doses were just settled elsewhere — refresh and try again" }, { status: 409 });
 
     for (const id of chargeIds) {
-      void logAudit({ organisationId: orgId, userId, userEmail, action: "update", entityType: "patient_charge", entityId: id, details: { paymentStatus: "paid", vaccinationCourseId: courseId } });
+      void logAudit({ organisationId: orgId, userId, userEmail, action: "update", entityType: "patient_charge", entityId: id, details: { paymentStatus: "paid", vaccinationCourseId: courseId, ...(prep.desk && prep.desk.tenders.length > 1 && { tenders: prep.desk.tenders }) } });
     }
     return NextResponse.json({ success: true, amount, doses: chargeIds.length });
   } catch (error) {
+    const deskError = deskErrorResponse(error);
+    if (deskError) return NextResponse.json({ error: deskError.error }, { status: deskError.status });
     console.error("Error collecting vaccination payment:", error);
     return NextResponse.json({ error: "Failed to record payment" }, { status: 500 });
   }

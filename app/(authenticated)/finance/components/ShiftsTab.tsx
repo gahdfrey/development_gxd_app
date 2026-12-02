@@ -5,7 +5,7 @@ import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
 import Modal from "@/app/components/ui/Modal";
 import { PrinterIcon } from "@heroicons/react/24/outline";
-import { DESK_CHANNELS, SHIFT_STATUS_LABEL } from "@/lib/billing/deskChannels";
+import { DESK_CHANNELS, SHIFT_STATUS_LABEL, describeTenders } from "@/lib/billing/deskChannels";
 import { naira, todayInLagos } from "./billing";
 import { CloseShiftModal, type ShiftTotals } from "./MyShift";
 
@@ -38,14 +38,25 @@ interface ShiftDetail extends ShiftRow {
   payments: {
     id: number;
     amount: number;
-    channel: keyof typeof DESK_CHANNELS | null;
+    channel: string | null;
     posReference: string | null;
+    /** One per channel part; more than one = a split payment. */
+    tenders: { channel: string; amount: number; reference: string | null }[];
     createdAt: string;
     patientName: string;
     patientMrn: string | null;
     items: number;
   }[];
 }
+
+type ShiftPayment = ShiftDetail["payments"][number];
+
+/** "Cash", or "Cash ₦30,000 + Bank transfer ₦20,000" for a split payment. */
+const channelText = (p: ShiftPayment) =>
+  p.tenders.length > 1 ? describeTenders(p.tenders) : p.channel ? DESK_CHANNELS[p.channel as keyof typeof DESK_CHANNELS] ?? p.channel : "";
+/** POS slip / transfer references across the payment's tenders. */
+const referenceText = (p: ShiftPayment) =>
+  p.tenders.length > 0 ? p.tenders.map((t) => t.reference).filter(Boolean).join(", ") : p.posReference ?? "";
 
 const STATUS_CLS: Record<ShiftRow["status"], string> = {
   open: "bg-blue-50 text-blue-700 ring-blue-200",
@@ -213,7 +224,7 @@ function ShiftDetailModal({ shiftId, onClose, onChanged }: { shiftId: number; on
     const rows = s.payments
       .map(
         (p) => `<tr><td>${fmtTime(p.createdAt)}</td><td>${escapeHtml(p.patientName)} ${escapeHtml(p.patientMrn ?? "")}</td>
-          <td>${p.channel ? DESK_CHANNELS[p.channel] : ""}</td><td>${escapeHtml(p.posReference ?? "")}</td><td class="n">${p.amount.toLocaleString()}</td></tr>`,
+          <td>${escapeHtml(channelText(p))}</td><td>${escapeHtml(referenceText(p))}</td><td class="n">${p.amount.toLocaleString()}</td></tr>`,
       )
       .join("");
     const line = (l: string, e: number | null, c: number | null) =>
@@ -227,7 +238,7 @@ function ShiftDetailModal({ shiftId, onClose, onChanged }: { shiftId: number; on
       <table><thead><tr><th></th><th class="n">Expected (NGN)</th><th class="n">Counted (NGN)</th><th class="n">Difference</th></tr></thead><tbody>
       ${line("Cash", s.expectedCash ?? s.openingFloat + s.totals.cash, s.countedCash)}${line("POS", s.expectedPos ?? s.totals.pos, s.countedPos)}${line("Transfer", s.expectedTransfer ?? s.totals.transfer, s.countedTransfer)}
       </tbody></table>
-      <table><thead><tr><th>Time</th><th>Patient</th><th>Channel</th><th>POS ref</th><th class="n">Amount (NGN)</th></tr></thead><tbody>${rows}</tbody></table>
+      <table><thead><tr><th>Time</th><th>Patient</th><th>Channel</th><th>Reference</th><th class="n">Amount (NGN)</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="sig"><p>Cashier: ____________________</p><p>Supervisor: ____________________</p></div></body></html>`;
     const w = window.open("", "_blank");
     if (!w) return;
@@ -351,7 +362,7 @@ function ShiftDetailModal({ shiftId, onClose, onChanged }: { shiftId: number; on
                 <table className="min-w-full text-sm">
                   <thead className="bg-gray-50">
                     <tr>
-                      {["Time", "Patient", "Channel", "POS ref", "Items", "Amount"].map((h) => (
+                      {["Time", "Patient", "Channel", "Reference", "Items", "Amount"].map((h) => (
                         <th key={h} className="px-3 py-2 text-left text-xs font-semibold uppercase text-gray-500 whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
@@ -364,8 +375,8 @@ function ShiftDetailModal({ shiftId, onClose, onChanged }: { shiftId: number; on
                           <span className="font-medium text-gray-900">{p.patientName}</span>
                           {p.patientMrn && <span className="block text-xs text-gray-500">{p.patientMrn}</span>}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap">{p.channel ? DESK_CHANNELS[p.channel] : "—"}</td>
-                        <td className="px-3 py-2 whitespace-nowrap text-gray-600">{p.posReference ?? "—"}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">{channelText(p) || "—"}</td>
+                        <td className="px-3 py-2 whitespace-nowrap text-gray-600">{referenceText(p) || "—"}</td>
                         <td className="px-3 py-2 text-gray-600">{p.items}</td>
                         <td className="px-3 py-2 whitespace-nowrap font-medium text-gray-900">{naira(p.amount)}</td>
                       </tr>

@@ -4,7 +4,7 @@ import { cashierShifts, payments, paymentItems, patients, users } from "@/lib/db
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { requirePermission, hasAnyPermission } from "@/lib/authz";
-import { shiftTotals } from "@/lib/billing/shifts";
+import { getTenders, shiftTotals } from "@/lib/billing/shifts";
 
 // GET /api/cashier-shifts/[id] — one shift with every payment taken in it
 // (the cash-up sheet). Cashiers can open their own; supervisors any.
@@ -52,6 +52,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const items = pays.length
       ? await db.select({ paymentId: paymentItems.paymentId }).from(paymentItems).where(inArray(paymentItems.paymentId, pays.map((p) => p.id)))
       : [];
+    const tenders = await getTenders(db, pays.map((p) => p.id));
     const itemCount = new Map<number, number>();
     for (const i of items) itemCount.set(i.paymentId, (itemCount.get(i.paymentId) ?? 0) + 1);
 
@@ -66,6 +67,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         ...p,
         patientName: `${p.patientFirstname ?? ""} ${p.patientLastname ?? ""}`.trim(),
         items: itemCount.get(p.id) ?? 0,
+        tenders: tenders.get(p.id) ?? [],
       })),
     });
   } catch (error) {

@@ -6,7 +6,7 @@ import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { priceBillItems, itemKey } from "@/lib/billing/pricing";
 import { settleHmoItems } from "@/lib/billing/settle";
-import { getOpenShift, prepareDeskPayment, recordDeskPayment } from "@/lib/billing/shifts";
+import { deskErrorResponse, getOpenShift, prepareDeskPayment, recordDeskPayment } from "@/lib/billing/shifts";
 
 /**
  * PATCH /api/charges/[id] — finance actions on a bed-day / service charge:
@@ -45,7 +45,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         return true;
       });
       if (!settled) return NextResponse.json({ error: "Already settled" }, { status: 409 });
-      void logAudit({ organisationId: orgId, userId, userEmail, action: "update", entityType: "patient_charge", entityId: id, details: { paymentStatus: "paid" } });
+      void logAudit({ organisationId: orgId, userId, userEmail, action: "update", entityType: "patient_charge", entityId: id, details: { paymentStatus: "paid", ...(prep.desk && prep.desk.tenders.length > 1 && { tenders: prep.desk.tenders }) } });
       return NextResponse.json({ success: true });
     }
     if (body.action === "waive") {
@@ -64,6 +64,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   } catch (error) {
+    const deskError = deskErrorResponse(error);
+    if (deskError) return NextResponse.json({ error: deskError.error }, { status: deskError.status });
     console.error("Error updating charge:", error);
     return NextResponse.json({ error: "Failed to update charge" }, { status: 500 });
   }
