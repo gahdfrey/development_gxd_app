@@ -4,7 +4,7 @@ import { useState } from "react";
 import { mutate as globalMutate } from "swr";
 import Modal from "@/app/components/ui/Modal";
 import { useToast } from "@/app/contexts/ToastContext";
-import { DESK_CHANNELS, type DeskChannel } from "@/lib/billing/deskChannels";
+import DeskTenderPicker, { useDeskTenders } from "./DeskTenderPicker";
 import { useMyShift, OpenShiftForm, CURRENT_SHIFT_KEY } from "./MyShift";
 import { naira } from "./billing";
 
@@ -25,6 +25,7 @@ interface RecordBillPaymentModalProps {
  * Finance desk: record money received towards an inpatient bill. The amount
  * pays off unpaid lines oldest-first (each in full); any change that doesn't
  * cover the next whole line is kept in the patient's wallet as a deposit.
+ * The amount can be split across channels (part cash, part transfer…).
  *
  * Render with a `key` per admission so the form resets between patients.
  */
@@ -32,13 +33,12 @@ export default function RecordBillPaymentModal({ target, onClose, onRecorded }: 
   const { showToast } = useToast();
   const { shift, isLoading: shiftLoading, mutate: mutateShift } = useMyShift();
   const [amount, setAmount] = useState(target && target.outstanding > 0 ? String(target.outstanding) : "");
-  const [channel, setChannel] = useState<DeskChannel | null>(null);
-  const [posReference, setPosReference] = useState("");
   const [busy, setBusy] = useState(false);
 
   const value = Number(amount.replace(/,/g, ""));
   const validAmount = Number.isInteger(value) && value > 0;
   const overpay = target && validAmount ? value - target.outstanding : 0;
+  const tender = useDeskTenders(validAmount ? value : 0);
 
   const submit = async () => {
     if (!target) return;
@@ -47,7 +47,7 @@ export default function RecordBillPaymentModal({ target, onClose, onRecorded }: 
       const res = await fetch(`/api/admissions/${target.admissionId}/bill/pay`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: value, channel, posReference }),
+        body: JSON.stringify({ tenders: tender.tenders }),
       });
       const body = await res.json();
       if (!res.ok) return showToast(body.error || "Failed to record payment", "error");
@@ -109,35 +109,7 @@ export default function RecordBillPaymentModal({ target, onClose, onRecorded }: 
               <OpenShiftForm compact onOpened={() => mutateShift()} />
             </div>
           ) : (
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-gray-700">How did the patient pay?</p>
-              <div className="grid grid-cols-3 gap-2">
-                {(Object.keys(DESK_CHANNELS) as DeskChannel[]).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setChannel(c)}
-                    className={`rounded-lg px-3 py-2 text-sm font-medium ring-1 ${
-                      channel === c ? "bg-blue-50 text-blue-700 ring-blue-300" : "bg-white text-gray-700 ring-gray-300 hover:bg-gray-50"
-                    }`}
-                  >
-                    {DESK_CHANNELS[c]}
-                  </button>
-                ))}
-              </div>
-              {channel === "pos" && (
-                <label className="block text-sm font-medium text-gray-700">
-                  POS slip reference <span className="font-normal text-gray-400">(RRN or STAN, optional)</span>
-                  <input
-                    type="text"
-                    value={posReference}
-                    onChange={(e) => setPosReference(e.target.value)}
-                    placeholder="e.g. 000123456789"
-                    className="mt-1 w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </label>
-              )}
-            </div>
+            <DeskTenderPicker state={tender} />
           )}
 
           <div className="flex justify-end gap-3">
@@ -152,7 +124,7 @@ export default function RecordBillPaymentModal({ target, onClose, onRecorded }: 
             <button
               type="button"
               onClick={submit}
-              disabled={busy || !shift || !channel || !validAmount}
+              disabled={busy || !shift || !validAmount || !tender.tenders}
               className="px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50"
             >
               {busy ? "Saving..." : validAmount ? `Received ${naira(value)}` : "Record payment"}

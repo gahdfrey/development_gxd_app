@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { payments, patients } from "@/lib/db/schema";
 import { eq, and, desc } from "drizzle-orm";
 import { requirePermission } from "@/lib/authz";
+import { getTenders, SPLIT_CHANNEL } from "@/lib/billing/shifts";
 
 /**
  * The finance officer's ledger view — every payment (bill, wallet top-up,
@@ -48,7 +49,9 @@ export async function GET(request: NextRequest) {
       .orderBy(desc(payments.createdAt))
       .limit(200);
 
-    return NextResponse.json(rows);
+    // Split desk payments carry their breakdown (cash + transfer…).
+    const tenders = await getTenders(db, rows.filter((r) => r.channel === SPLIT_CHANNEL).map((r) => r.id));
+    return NextResponse.json(rows.map((r) => (tenders.has(r.id) ? { ...r, tenders: tenders.get(r.id) } : r)));
   } catch (error) {
     console.error("Error fetching payments:", error);
     return NextResponse.json({ error: "Failed to fetch payments" }, { status: 500 });

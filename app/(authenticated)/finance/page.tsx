@@ -27,7 +27,7 @@ import SettleBillModal, {
 } from "./components/SettleBillModal";
 import ShiftsTab from "./components/ShiftsTab";
 import { MyShiftCard, CURRENT_SHIFT_KEY } from "./components/MyShift";
-import { DESK_CHANNELS } from "@/lib/billing/deskChannels";
+import { DESK_CHANNELS, describeTenders } from "@/lib/billing/deskChannels";
 import HmoBillingTab from "./components/HmoBillingTab";
 import AuthorizationsTab from "./components/AuthorizationsTab";
 import ClaimsTab from "./components/ClaimsTab";
@@ -71,6 +71,8 @@ interface PaymentRow {
   status: string;
   method: string;
   channel: string | null;
+  /** Split desk payments only: the breakdown by channel. */
+  tenders?: { channel: string; amount: number }[];
   purpose: string;
   gatewayProvider: string | null;
   createdAt: string;
@@ -571,8 +573,10 @@ export default function FinancePage() {
                           </td>
                           <td className="px-5 py-4 text-sm text-gray-600 whitespace-nowrap">
                             {METHOD_LABEL[row.method] ?? row.method}
-                            {row.channel &&
-                              ` · ${DESK_CHANNELS[row.channel as keyof typeof DESK_CHANNELS] ?? row.channel}`}
+                            {row.tenders
+                              ? ` · ${describeTenders(row.tenders)}`
+                              : row.channel &&
+                                ` · ${DESK_CHANNELS[row.channel as keyof typeof DESK_CHANNELS] ?? row.channel}`}
                           </td>
                           <td className="px-5 py-4 text-sm font-medium text-gray-900 whitespace-nowrap">
                             ₦{row.amount.toLocaleString()}

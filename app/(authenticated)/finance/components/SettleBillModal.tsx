@@ -4,14 +4,14 @@ import { useState } from "react";
 import Modal from "@/app/components/ui/Modal";
 import EligibilityCheckForm from "../../patients/components/EligibilityCheckForm";
 import { naira, AUTH_SLA_MINUTES, todayInLagos, type SettleTarget } from "./billing";
-import { DESK_CHANNELS, type DeskChannel } from "@/lib/billing/deskChannels";
+import DeskTenderPicker, { useDeskTenders, type DeskTenderInput } from "./DeskTenderPicker";
 import { useMyShift, OpenShiftForm } from "./MyShift";
 
-/** How the patient paid at the desk — sent with the "mark paid" request. */
-export interface DeskPayment {
-  channel: DeskChannel | null;
-  posReference: string;
-}
+/**
+ * How the patient paid at the desk — spread into the "mark paid" request body.
+ * Empty when no money changes hands (an item fully billed to the HMO).
+ */
+export type DeskPayment = { tenders: DeskTenderInput[] } | Record<string, never>;
 
 interface SettleBillModalProps {
   target: SettleTarget | null;
@@ -30,7 +30,7 @@ interface SettleBillModalProps {
  * emergencies aren't blocked waiting for it.
  *
  * When the patient pays something, the cashier picks how (cash / POS /
- * transfer) and the money is recorded in their open shift — a shift can be
+ * transfer, or split across several) and the money is recorded in their open shift — a shift can be
  * opened right here if they haven't yet.
  *
  * Render with a `key` per target so the code input resets between items.
@@ -39,8 +39,6 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
   const [authorizationCode, setAuthorizationCode] = useState("");
   const [showEligibilityForm, setShowEligibilityForm] = useState(false);
   const [eligibilityLogged, setEligibilityLogged] = useState(false);
-  const [channel, setChannel] = useState<DeskChannel | null>(null);
-  const [posReference, setPosReference] = useState("");
   const { shift, isLoading: shiftLoading, mutate: mutateShift } = useMyShift();
 
   const billing = target?.billing;
@@ -49,9 +47,13 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
   const authorization = billing?.authorization ?? null;
   const authExpired = authorization?.status === "approved" && !!authorization.validUntil && authorization.validUntil < todayInLagos();
   const takesMoney = collect > 0;
+  // A code typed for an item the HMO declined re-prices it on the server (the
+  // patient then owes only the co-pay), so a split can't be checked against
+  // the amount here — take that one through a single channel.
+  const tender = useDeskTenders(collect, !(billing?.basis === "auth_declined" && authorizationCode.trim()));
   // Every settlement is recorded against the cashier's open shift; the
   // payment method is only needed when money changes hands.
-  const deskBlocked = !shift || (takesMoney && !channel);
+  const deskBlocked = !shift || (takesMoney && !tender.tenders);
 
   return (
     <Modal isOpen={target !== null} onClose={onClose} title="Confirm payment">
@@ -208,37 +210,7 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
                 </p>
                 <OpenShiftForm compact onOpened={() => mutateShift()} />
               </div>
-            ) : takesMoney && (
-              <div className="space-y-2">
-                <p className="text-sm font-medium text-gray-700">How did the patient pay?</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {(Object.keys(DESK_CHANNELS) as DeskChannel[]).map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setChannel(c)}
-                      className={`rounded-lg px-3 py-2 text-sm font-medium ring-1 ${
-                        channel === c ? "bg-blue-50 text-blue-700 ring-blue-300" : "bg-white text-gray-700 ring-gray-300 hover:bg-gray-50"
-                      }`}
-                    >
-                      {DESK_CHANNELS[c]}
-                    </button>
-                  ))}
-                </div>
-                {channel === "pos" && (
-                  <label className="block text-sm font-medium text-gray-700">
-                    POS slip reference <span className="font-normal text-gray-400">(RRN or STAN, optional)</span>
-                    <input
-                      type="text"
-                      value={posReference}
-                      onChange={(e) => setPosReference(e.target.value)}
-                      placeholder="e.g. 000123456789"
-                      className="mt-1 w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </label>
-                )}
-              </div>
-            )
+            ) : takesMoney && <DeskTenderPicker state={tender} />
           }
 
           <div className="flex justify-end gap-3">
@@ -252,7 +224,7 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
             </button>
             <button
               type="button"
-              onClick={() => onConfirm(authorizationCode, { channel, posReference })}
+              onClick={() => onConfirm(authorizationCode, takesMoney && tender.tenders ? { tenders: tender.tenders } : {})}
               disabled={isSubmitting || deskBlocked}
               className="px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50"
             >

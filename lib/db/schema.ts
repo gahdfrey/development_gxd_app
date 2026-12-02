@@ -803,6 +803,28 @@ export const paymentItems = pgTable("payment_items", {
 export type PaymentItem = typeof paymentItems.$inferSelect;
 export type NewPaymentItem = typeof paymentItems.$inferInsert;
 
+// ─── Payment Tenders ──────────────────────────────────────────────────────────
+// How a desk payment was actually tendered: one row per channel part, summing
+// to payments.amount. A patient short of cash can pay ₦30,000 cash + ₦20,000
+// transfer as ONE payment (one receipt, one set of payment_items) with two
+// tenders. Shift reconciliation (shiftTotals) sums these per channel, so each
+// part lands in the right expected-till bucket. payments.channel mirrors the
+// single channel, or "split" when there is more than one tender.
+export const paymentTenders = pgTable("payment_tenders", {
+  id: serial("id").primaryKey(),
+  organisationId: integer("organisation_id").notNull().references(() => organisations.id),
+  paymentId: integer("payment_id").notNull().references(() => payments.id),
+  channel: text("channel").notNull(), // "cash" | "pos" | "transfer"
+  amount: integer("amount").notNull(),
+  // POS slip RRN/STAN, or a transfer reference (sender name / bank ref).
+  reference: text("reference"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  paymentIdx: index("payment_tenders_payment_idx").on(t.paymentId),
+}));
+
+export type PaymentTender = typeof paymentTenders.$inferSelect;
+
 // ─── Wallets ──────────────────────────────────────────────────────────────────
 // One wallet per patient, created together with the patient record. Balance
 // is denormalized here for fast reads but must only ever change inside a
