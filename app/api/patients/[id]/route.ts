@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { patients, users } from "@/lib/db/schema";
 import { eq, and, isNull, ne, or } from "drizzle-orm";
+import { normalizeEmail } from "@/lib/utils/normalizeEmail";
 import { getOrgId } from "@/lib/org";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
@@ -106,7 +107,7 @@ export async function PUT(
 
     // The email is also the patient-portal login, so it follows the same rules
     // as at registration. Omitting it (older callers) leaves it unchanged.
-    const cleanEmail = typeof email === "string" ? email.trim() : undefined;
+    const cleanEmail = typeof email === "string" ? normalizeEmail(email) : undefined;
     if (cleanEmail) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return NextResponse.json({ error: "Invalid email address" }, { status: 400 });

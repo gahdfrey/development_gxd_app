@@ -2,7 +2,7 @@ import Reveal from "./Reveal";
 
 export default function CTASection() {
     return (
-        <section className="py-24 lg:py-32">
+        <section id="pricing" className="py-24 lg:py-32 scroll-mt-16">
             <div className="max-w-7xl mx-auto px-6 lg:px-8">
                 <Reveal>
                     <div className="relative overflow-hidden rounded-[2rem] bg-slate-950 px-8 py-20 lg:px-20 lg:py-28 text-center">
@@ -15,18 +15,25 @@ export default function CTASection() {
 
                         <div className="relative max-w-2xl mx-auto">
                             <h2 className="text-4xl lg:text-5xl font-bold tracking-tight text-white leading-tight">
-                                Ready to transform your practice?
+                                Free to start. Priced in naira.
                             </h2>
                             <p className="mt-6 text-lg leading-relaxed text-slate-400">
-                                Join 10,000+ healthcare providers who trust CareVault to manage their
-                                clinical workflow and patient care.
+                                Create your facility&apos;s workspace for free. For ongoing use, pricing
+                                depends on your facility&apos;s size and the modules you need. Talk to us
+                                for a quote.
                             </p>
                             <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
                                 <a
                                     href="#contact"
                                     className="inline-flex w-full sm:w-auto items-center justify-center rounded-xl border border-white/20 bg-white/5 px-7 py-3.5 text-[15px] font-semibold text-white hover:bg-white/10 transition-colors"
                                 >
-                                    Schedule a demo
+                                    Get a quote
+                                </a>
+                                <a
+                                    href="/signup"
+                                    className="inline-flex w-full sm:w-auto items-center justify-center rounded-xl bg-blue-600 px-7 py-3.5 text-[15px] font-semibold text-white hover:bg-blue-500 transition-colors"
+                                >
+                                    Start free
                                 </a>
                             </div>
                         </div>

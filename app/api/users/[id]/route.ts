@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, roles, departments } from "@/lib/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
+import { normalizeEmail } from "@/lib/utils/normalizeEmail";
+import { passwordProblem } from "@/lib/passwordPolicy";
 import bcrypt from "bcryptjs";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
@@ -66,7 +68,7 @@ export async function PUT(
 
     const updateData: Record<string, unknown> = {
       username,
-      email,
+      email: typeof email === "string" ? normalizeEmail(email) : email,
       firstname,
       lastname,
       roleId: roleId || null,
@@ -79,6 +81,10 @@ export async function PUT(
     if (licenseCouncil !== undefined) updateData.licenseCouncil = licenseCouncil?.trim() || null;
 
     if (password) {
+      const passwordError = passwordProblem(password);
+      if (passwordError) {
+        return NextResponse.json({ error: passwordError }, { status: 400 });
+      }
       updateData.password = await bcrypt.hash(password, 10);
     }
 

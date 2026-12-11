@@ -159,7 +159,11 @@ export default function Table<T>({
                 {row.getVisibleCells().map((cell) => (
                   <td
                     key={cell.id}
-                    className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-900 capitalize"
+                    // Cells are title-cased for display, except emails,
+                    // which must show exactly as they are typed to sign in.
+                    className={`px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-900 ${
+                      /email/i.test(cell.column.id) ? "" : "capitalize"
+                    }`}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </td>

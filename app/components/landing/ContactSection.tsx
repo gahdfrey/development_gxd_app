@@ -8,19 +8,19 @@ import { useToast } from "@/app/contexts/ToastContext";
 const faqs = [
     {
         q: "How does CareVault protect patient data?",
-        a: "CareVault is engineered around HIPAA and GDPR data-protection principles: role-based access control, full audit logging, consent management, encryption in transit, and patient data-rights tooling. Formal certifications (e.g. SOC 2) are handled per deployment with your hosting and compliance teams.",
+        a: "CareVault is designed around Nigeria's Data Protection Act (NDPA 2023): role-based access control, an audit trail of who viewed or changed each record, recorded patient consent, encryption in transit (HTTPS), and tools to handle patients' data requests. See our Security page for details.",
     },
     {
         q: "How long does data migration take?",
-        a: "Our automated migration tools typically handle mid-sized practice data imports within 48–72 hours, including patient records and billing history.",
+        a: "It depends on how your records are kept today. We'll look at your existing data with you and agree a plan and timeline before you go live.",
     },
     {
         q: "Do you provide training for staff?",
-        a: "Every implementation comes with dedicated 1-on-1 onboarding and access to our 24/7 learning management system for your entire clinical team.",
+        a: "Yes. We help you set up your facility, HMO price lists and staff roles, and walk your team through their daily tasks.",
     },
     {
-        q: "Can CareVault integrate with our existing lab partners?",
-        a: "Yes. We maintain live interfaces with all major national laboratories and can stand up custom HL7/FHIR connections for regional partners.",
+        q: "How much does CareVault cost?",
+        a: "You can create your facility's workspace for free. Pricing for ongoing use depends on your facility's size and the modules you need. Contact us for a quote in naira.",
     },
 ];
 
@@ -118,8 +118,8 @@ export default function ContactSection() {
                         Let&apos;s build a better workflow together
                     </h2>
                     <p className="mt-5 text-lg text-slate-600 leading-relaxed">
-                        Our team is ready to help you transition to a smarter, HIPAA &amp; GDPR-aligned EHR
-                        tailored to your practice size.
+                        Tell us about your facility and we&apos;ll show you how CareVault fits the way
+                        your team works.
                     </p>
                 </Reveal>
 
@@ -233,8 +233,8 @@ export default function ContactSection() {
                                     )}
                                 </button>
                                 <p className="text-center text-xs leading-relaxed text-slate-400">
-                                    By submitting this form, you agree to our privacy policy and HIPAA
-                                    data handling practices.
+                                    We use these details only to reply to you. See our{" "}
+                                    <a href="/privacy" className="underline hover:text-slate-600">Privacy Policy</a>.
                                 </p>
                             </form>
                         </div>

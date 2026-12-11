@@ -7,6 +7,7 @@ import { EyeIcon, EyeSlashIcon } from '@heroicons/react/24/outline';
 import useSWR from 'swr';
 import { fetcher } from '@/lib/fetcher';
 import { userSchema, UserFormData, NewUserPayload, LICENSE_COUNCILS } from './schema';
+import { passwordProblem } from '@/lib/passwordPolicy';
 
 interface CreateUserFormProps {
     onSubmit: (data: NewUserPayload) => Promise<void>;
@@ -42,8 +43,9 @@ export default function CreateUserForm({ onSubmit, onCancel }: CreateUserFormPro
             return;
         }
 
-        if (data.password.length < 8) {
-            setError('password', { type: 'manual', message: 'Password must be at least 8 characters' });
+        const passwordError = passwordProblem(data.password);
+        if (passwordError) {
+            setError('password', { type: 'manual', message: passwordError });
             return;
         }
 

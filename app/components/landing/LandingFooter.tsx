@@ -1,25 +1,36 @@
-import { Linkedin, Mail, Twitter } from "lucide-react";
+import Link from "next/link";
+import { Mail } from "lucide-react";
 import { Logo } from "@/app/components/ui/Logo";
 
+// Every link here goes somewhere real. Add social accounts back only once
+// they exist.
 const columns = [
     {
         heading: "Product",
-        links: ["Telehealth", "Billing & Claims", "Patient Portal", "E-Prescribing"],
+        links: [
+            { label: "Features", href: "/#features" },
+            { label: "Why CareVault", href: "/#nigeria" },
+            { label: "Pricing", href: "/#pricing" },
+            { label: "Sign in", href: "/login" },
+        ],
     },
     {
-        heading: "Compliance",
-        links: ["HIPAA Policy", "GDPR Info", "Security Practices", "Data Privacy"],
+        heading: "Trust",
+        links: [
+            { label: "Security", href: "/security" },
+            { label: "Privacy Policy", href: "/privacy" },
+            { label: "Terms of Service", href: "/terms" },
+            { label: "Cookie Policy", href: "/cookies" },
+        ],
     },
     {
         heading: "Company",
-        links: ["About Us", "Careers", "Contact", "Partners"],
+        links: [
+            { label: "Contact", href: "/#contact" },
+            { label: "Support", href: "/#support" },
+            { label: "WhatsApp", href: "https://wa.me/2349056699774" },
+        ],
     },
-];
-
-const socials = [
-    { icon: Twitter, label: "Twitter" },
-    { icon: Linkedin, label: "LinkedIn" },
-    { icon: Mail, label: "Email" },
 ];
 
 export default function LandingFooter() {
@@ -30,21 +41,15 @@ export default function LandingFooter() {
                     <div className="col-span-2">
                         <Logo className="h-8 w-auto mb-5" />
                         <p className="max-w-xs text-[15px] leading-relaxed text-slate-500 mb-6">
-                            Redefining healthcare technology with intelligent clinical workflows and
-                            unparalleled security since 2018.
+                            The EHR built for Nigerian hospitals and clinics. Lagos, Nigeria.
                         </p>
-                        <div className="flex gap-2.5">
-                            {socials.map((social) => (
-                                <a
-                                    key={social.label}
-                                    href="#"
-                                    aria-label={social.label}
-                                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:border-blue-600 hover:bg-blue-600 hover:text-white transition-colors"
-                                >
-                                    <social.icon className="h-4 w-4" strokeWidth={1.75} />
-                                </a>
-                            ))}
-                        </div>
+                        <a
+                            href="mailto:info@carevault.com.ng"
+                            aria-label="Email CareVault"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:border-blue-600 hover:bg-blue-600 hover:text-white transition-colors"
+                        >
+                            <Mail className="h-4 w-4" strokeWidth={1.75} />
+                        </a>
                     </div>
 
                     {columns.map((col) => (
@@ -52,13 +57,13 @@ export default function LandingFooter() {
                             <h6 className="text-sm font-bold text-slate-900 mb-5">{col.heading}</h6>
                             <ul className="space-y-3.5">
                                 {col.links.map((link) => (
-                                    <li key={link}>
-                                        <a
-                                            href="#"
+                                    <li key={link.label}>
+                                        <Link
+                                            href={link.href}
                                             className="text-sm text-slate-500 hover:text-blue-600 transition-colors"
                                         >
-                                            {link}
-                                        </a>
+                                            {link.label}
+                                        </Link>
                                     </li>
                                 ))}
                             </ul>
@@ -68,12 +73,12 @@ export default function LandingFooter() {
 
                 <div className="flex flex-col md:flex-row items-center justify-between gap-4 border-t border-slate-100 pt-8">
                     <p className="text-[13px] text-slate-400">
-                        © {new Date().getFullYear()} Dleventh. All rights reserved.
+                        © {new Date().getFullYear()} CareVault. All rights reserved.
                     </p>
                     <div className="flex gap-7 text-[13px] font-medium text-slate-500">
-                        <a className="hover:text-blue-600 transition-colors" href="#">Privacy Policy</a>
-                        <a className="hover:text-blue-600 transition-colors" href="#">Terms of Service</a>
-                        <a className="hover:text-blue-600 transition-colors" href="#">Cookie Policy</a>
+                        <Link className="hover:text-blue-600 transition-colors" href="/privacy">Privacy Policy</Link>
+                        <Link className="hover:text-blue-600 transition-colors" href="/terms">Terms of Service</Link>
+                        <Link className="hover:text-blue-600 transition-colors" href="/cookies">Cookie Policy</Link>
                     </div>
                 </div>
             </div>

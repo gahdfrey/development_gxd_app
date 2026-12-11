@@ -17,9 +17,7 @@ const loginSchema = z.object({
     .email("Please enter a valid email address"),
   password: z
     .string()
-    .min(1, "Password is required")
-    .min(6, "Password must be at least 6 characters"),
-  rememberMe: z.boolean(),
+    .min(1, "Password is required"),
 });
 
 type LoginFormData = z.infer<typeof loginSchema>;
@@ -27,6 +25,9 @@ type LoginFormData = z.infer<typeof loginSchema>;
 export default function LoginForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Shown after the password checks out for an account with two-step sign-in.
+  const [needsCode, setNeedsCode] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
   const router = useRouter();
   const { showToast } = useToast();
 
@@ -39,7 +40,6 @@ export default function LoginForm() {
     defaultValues: {
       email: "",
       password: "",
-      rememberMe: false,
     },
   });
 
@@ -50,10 +50,18 @@ export default function LoginForm() {
       const result = await signIn("credentials", {
         email: data.email,
         password: data.password,
+        mfaCode: needsCode ? mfaCode : "",
         redirect: false,
       });
 
-      if (result?.error) {
+      if (result?.code === "mfa_required") {
+        setNeedsCode(true);
+      } else if (result?.code === "mfa_invalid") {
+        setMfaCode("");
+        showToast("That code didn't work. Enter the newest code from your authenticator app.", "error");
+      } else if (result?.error) {
+        setNeedsCode(false);
+        setMfaCode("");
         showToast("Invalid email or password. Please try again.", "error");
       } else {
         showToast("Login successful! Redirecting...", "success");
@@ -142,7 +150,7 @@ export default function LoginForm() {
               className={`w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors pr-10 ${
                 errors.password ? "border-red-500 bg-red-50" : "border-gray-300"
               }`}
-              placeholder="At least 6 characters"
+              placeholder="Your password"
             />
             <button
               type="button"
@@ -163,18 +171,29 @@ export default function LoginForm() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-2">
-          <label className="flex items-center gap-2 cursor-pointer text-sm text-gray-600 select-none">
+        {needsCode && (
+          <div>
+            <label htmlFor="mfaCode" className="block text-xs font-semibold text-gray-700 mb-1">
+              Authenticator code *
+            </label>
             <input
-              type="checkbox"
-              id="rememberMe"
-              {...register("rememberMe")}
-              className="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 focus:ring-2"
+              id="mfaCode"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              maxLength={6}
+              value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm tracking-[0.3em] focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="6-digit code"
             />
-            <span>Remember me</span>
-          </label>
+            <p className="mt-1 text-xs text-gray-500">Open your authenticator app and enter the code shown for CareVault.</p>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 pt-2">
           <a
-            href="#"
+            href="/forgot-password"
             className="text-sm text-blue-600 hover:text-blue-800 font-medium transition-colors"
           >
             Forgot password?

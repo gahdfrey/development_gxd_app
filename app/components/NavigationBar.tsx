@@ -9,6 +9,7 @@ import NotificationBell from "./NotificationBell";
 import Modal from "@/app/components/ui/Modal";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Logo } from "@/app/components/ui/Logo";
+import { PASSWORD_MIN_LENGTH, passwordProblem } from "@/lib/passwordPolicy";
 
 interface NavigationBarProps {
   session: Session | null;
@@ -52,8 +53,9 @@ function ChangePasswordModal({
     e.preventDefault();
     setError("");
 
-    if (newPassword.length < 6) {
-      setError("New password must be at least 6 characters.");
+    const passwordError = passwordProblem(newPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -146,7 +148,7 @@ function ChangePasswordModal({
                 onChange={(e) => setNewPassword(e.target.value)}
                 required
                 className="w-full px-3 py-2 pr-10 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="At least 6 characters"
+                placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               />
               <button
                 type="button"

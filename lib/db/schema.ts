@@ -44,6 +44,23 @@ export const organisations = pgTable("organisations", {
   // Which automatic messages are on: { appointment_booked, reminder_24h,
   // reminder_2h, results_ready, payment_receipt } → boolean (missing = on).
   smsSettings: json("sms_settings").$type<Record<string, boolean>>(),
+  // Facility verification (KYB). A facility created by self sign-up starts
+  // "unverified" and cannot register patients until a platform admin
+  // approves it: unverified → submitted → verified | rejected (→ submitted
+  // again). Facilities that existed before this check count as verified.
+  verificationStatus: text("verification_status").notNull().default("verified"),
+  cacNumber: text("cac_number"), // Corporate Affairs Commission RC/BN number
+  facilityLicenceNumber: text("facility_licence_number"), // State MoH / HEFAMAA licence
+  medicalDirectorName: text("medical_director_name"),
+  medicalDirectorMdcn: text("medical_director_mdcn"), // MDCN folio / registration number
+  verificationSubmittedAt: timestamp("verification_submitted_at", { withTimezone: true }),
+  verificationReviewedAt: timestamp("verification_reviewed_at", { withTimezone: true }),
+  verificationReviewedBy: integer("verification_reviewed_by"),
+  verificationNote: text("verification_note"), // reason shown to the facility on rejection
+  // When the person signing up accepted the Terms and Privacy Policy, and
+  // which version (LEGAL_LAST_UPDATED) they saw.
+  termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
+  termsVersion: text("terms_version"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -133,6 +150,11 @@ export const users = pgTable("users", {
   licenseNumber: text("license_number"),
   licenseCouncil: text("license_council"),
   workerRegistryId: text("worker_registry_id"),
+  // Two-step sign-in (TOTP authenticator app). The secret is only trusted
+  // once mfaEnabledAt is set, i.e. after the user proved it with a code.
+  // Required for Superadmins and platform admins (lib/mfa.ts).
+  mfaSecret: text("mfa_secret"),
+  mfaEnabledAt: timestamp("mfa_enabled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -513,6 +535,22 @@ export const auditLogs = pgTable("audit_logs", {
   // The failed-login lockout check in auth.ts runs on every sign-in.
   loginAttemptsIdx: index("audit_logs_login_attempts_idx").on(t.userEmail, t.action, t.createdAt),
   entityIdx: index("audit_logs_entity_idx").on(t.entityType, t.entityId),
+}));
+
+// ─── Password Reset Tokens ────────────────────────────────────────────────────
+// One-time "forgot password" links. Only a SHA-256 hash of the token is
+// stored, so a database leak can't be used to reset passwords. A token is
+// valid until expiresAt and only while usedAt is null.
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  tokenHashUnique: uniqueIndex("password_reset_tokens_hash_idx").on(t.tokenHash),
+  userIdx: index("password_reset_tokens_user_idx").on(t.userId, t.createdAt),
 }));
 
 export type AuditLog = typeof auditLogs.$inferSelect;

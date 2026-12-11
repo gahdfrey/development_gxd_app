@@ -7,6 +7,7 @@ import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
 import { userSchema, UserFormData, LICENSE_COUNCILS } from "./schema";
+import { passwordProblem } from "@/lib/passwordPolicy";
 import { User } from "@/lib/db/schema";
 
 interface EditUserFormProps {
@@ -46,8 +47,9 @@ export default function EditUserForm({ user, onSubmit, onCancel }: EditUserFormP
   const { data: depts = [] } = useSWR<{ id: number; name: string }[]>("/api/departments", fetcher);
 
   const onFormSubmit = async (data: UserFormData) => {
-    if (data.password && data.password.length < 8) {
-      setError("password", { type: "manual", message: "Password must be at least 8 characters" });
+    const passwordError = data.password ? passwordProblem(data.password) : null;
+    if (passwordError) {
+      setError("password", { type: "manual", message: passwordError });
       return;
     }
     try {
@@ -201,6 +203,22 @@ export default function EditUserForm({ user, onSubmit, onCancel }: EditUserFormP
           </button>
         </div>
         {errors.password && <p className="mt-1 text-xs text-red-500">{errors.password.message}</p>}
+      </div>
+
+      <div className="rounded-md border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-gray-600">Lost their phone? Reset two-step sign-in so they can set it up again.</p>
+        <button
+          type="button"
+          onClick={async () => {
+            if (!window.confirm(`Reset two-step sign-in for ${user.firstname} ${user.lastname}?`)) return;
+            const res = await fetch(`/api/users/${user.id}/mfa`, { method: "DELETE" });
+            const json = await res.json().catch(() => ({}));
+            window.alert(res.ok ? "Two-step sign-in has been reset." : json.error || "Couldn't reset it.");
+          }}
+          className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+        >
+          Reset two-step sign-in
+        </button>
       </div>
 
       <div className="flex justify-end gap-3 pt-4">

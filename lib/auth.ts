@@ -1,6 +1,8 @@
 import { db } from "./db";
 import { users, roles, organisations } from "./db/schema";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { normalizeEmail } from "@/lib/utils/normalizeEmail";
+import { passwordProblem } from "@/lib/passwordPolicy";
 import bcrypt from "bcryptjs";
 
 const SUPERADMIN_PERMISSIONS = {
@@ -53,7 +55,7 @@ export async function createUser(data: {
       firstname: data.firstname,
       lastname: data.lastname,
       username: data.username,
-      email: data.email,
+      email: normalizeEmail(data.email),
       password: hashedPassword,
       organisationId: data.organisationId,
       roleId: data.roleId || null,
@@ -76,6 +78,7 @@ export async function createOrganisationWithSuperadmin(data: {
   username: string;
   email: string;
   password: string;
+  termsVersion: string;
 }) {
   const hashedPassword = await bcrypt.hash(data.password, 10);
   const baseSlug = slugify(data.organisationName) || "organisation";
@@ -95,7 +98,15 @@ export async function createOrganisationWithSuperadmin(data: {
 
     const [organisation] = await tx
       .insert(organisations)
-      .values({ name: data.organisationName, slug })
+      .values({
+        name: data.organisationName,
+        slug,
+        // Self sign-ups can't register patients until a platform admin
+        // verifies the facility (lib/facilityVerification.ts).
+        verificationStatus: "unverified",
+        termsAcceptedAt: new Date(),
+        termsVersion: data.termsVersion,
+      })
       .returning();
 
     const [superadminRole] = await tx
@@ -114,7 +125,7 @@ export async function createOrganisationWithSuperadmin(data: {
         firstname: data.firstname,
         lastname: data.lastname,
         username: data.username,
-        email: data.email,
+        email: normalizeEmail(data.email),
         password: hashedPassword,
         organisationId: organisation.id,
         roleId: superadminRole.id,
@@ -141,13 +152,16 @@ export async function getUserByEmail(email: string) {
       patientId: users.patientId,
       organisationId: users.organisationId,
       isPlatformAdmin: users.isPlatformAdmin,
+      mfaSecret: users.mfaSecret,
+      mfaEnabledAt: users.mfaEnabledAt,
       createdAt: users.createdAt,
       updatedAt: users.updatedAt,
       roleName: roles.name,
     })
     .from(users)
     .leftJoin(roles, eq(users.roleId, roles.id))
-    .where(and(eq(users.email, email), isNull(users.deletedAt)))
+    // lower() also matches any old mixed-case row the cleanup migration had to skip.
+    .where(and(sql`lower(${users.email}) = ${normalizeEmail(email)}`, isNull(users.deletedAt)))
     .limit(1);
 
   if (result.length === 0) return undefined;
@@ -202,10 +216,9 @@ export function validateRegistrationData(data: {
     errors.email = "Valid email is required";
   }
 
-  if (!data.password || data.password.length < 8) {
-    errors.password = "Password must be at least 8 characters";
-  } else if (!/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/.test(data.password)) {
-    errors.password = "Password must contain uppercase, lowercase, and number";
+  const passwordError = passwordProblem(data.password);
+  if (passwordError) {
+    errors.password = passwordError;
   }
 
   if (data.password !== data.confirmPassword) {

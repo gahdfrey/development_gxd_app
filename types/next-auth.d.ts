@@ -11,6 +11,7 @@ declare module 'next-auth' {
         patientId?: number | null;
         organisationId: number;
         isPlatformAdmin: boolean;
+        mfaSetupRequired?: boolean;
     }
 
     interface Session {
@@ -24,6 +25,7 @@ declare module 'next-auth' {
             patientId?: number | null;
             organisationId: number;
             isPlatformAdmin: boolean;
+            mfaSetupRequired?: boolean;
         };
     }
 }
@@ -38,5 +40,6 @@ declare module 'next-auth/jwt' {
         patientId?: number | null;
         organisationId: number;
         isPlatformAdmin: boolean;
+        mfaSetupRequired?: boolean;
     }
 }

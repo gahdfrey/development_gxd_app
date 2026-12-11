@@ -343,9 +343,15 @@ export default function PharmacyPage() {
                           <span className="line-clamp-2">{row.dosage}</span>
                         </td>
                         <td className="px-5 py-4 text-sm text-gray-700 whitespace-nowrap">
-                          {row.productPrice != null
-                            ? `₦${row.productPrice.toLocaleString()}`
-                            : "—"}
+                          {row.productPrice == null ? (
+                            <span className="text-gray-400" title="The price is set when the pharmacist picks the brand to dispense">At dispensing</span>
+                          ) : row.productPrice === 0 ? (
+                            <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800" title="Set this product's price under Setup → Organisation → Products">
+                              Price not set
+                            </span>
+                          ) : (
+                            `₦${row.productPrice.toLocaleString()}`
+                          )}
                         </td>
                         <td className="px-5 py-4 whitespace-nowrap">
                           <span
@@ -456,7 +462,9 @@ export default function PharmacyPage() {
                     ) : row.productName ? (
                       <p className="text-xs text-gray-400 mt-0.5">Preferred: {row.productName}</p>
                     ) : null}
-                    {row.productPrice != null && (
+                    {row.productPrice === 0 ? (
+                      <p className="text-xs font-semibold text-amber-700 mt-0.5">Price not set</p>
+                    ) : row.productPrice != null && (
                       <p className="text-xs text-gray-500 mt-0.5">
                         ₦{row.productPrice.toLocaleString()}
                       </p>

@@ -614,10 +614,10 @@ export default function SupplyOrdersPage() {
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Supply Orders</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Supply Fulfilment</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Every product line has its own Order ID — accept, deliver, or cancel
-          independently
+          For the supply team: accept, deliver or cancel what departments have
+          requested. Each product line has its own Order ID.
         </p>
       </div>
 

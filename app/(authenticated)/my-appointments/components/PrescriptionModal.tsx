@@ -281,16 +281,11 @@ export default function PrescriptionModal({
         errs.generic = "Select an active ingredient";
         valid = false;
       }
-      if (inpatient) {
-        if (!row.doseAmount.trim() || !row.frequency) {
-          errs.dosage = "Enter the dose and how often";
-          valid = false;
-        } else if (row.frequency === "PRN" && !row.prnIndication.trim()) {
-          errs.dosage = "As-needed drugs need an indication (e.g. for pain)";
-          valid = false;
-        }
-      } else if (!row.dosage.trim()) {
-        errs.dosage = "Enter dosage instructions";
+      if (!row.doseAmount.trim() || !row.frequency) {
+        errs.dosage = "Enter the dose and how often";
+        valid = false;
+      } else if (row.frequency === "PRN" && !row.prnIndication.trim()) {
+        errs.dosage = "As-needed drugs need an indication (e.g. for pain)";
         valid = false;
       }
       if (errs.generic || errs.dosage) newRowErrors[row.rowId] = errs;
@@ -316,21 +311,23 @@ export default function PrescriptionModal({
           appointmentId: appointmentId ?? null,
           admissionId: admissionId ?? null,
           patientId: prefilledPatient!.id,
-          items: rows.map((r) => ({
-            genericId: r.genericOption!.id,
-            productId: r.productOption?.id ?? null,
-            // Inpatients: the instruction text is composed from the
-            // structured fields unless the prescriber added their own.
-            dosage:
-              r.dosage.trim() ||
-              [
-                r.doseAmount.trim(),
-                ROUTES[r.route as keyof typeof ROUTES] ?? r.route,
-                FREQUENCIES[r.frequency as keyof typeof FREQUENCIES]?.label ?? r.frequency,
-                r.frequency === "PRN" && r.prnIndication.trim() ? `for ${r.prnIndication.trim()}` : "",
-                r.durationDays ? `for ${r.durationDays} days` : "",
-              ].filter(Boolean).join(" · "),
-            ...(inpatient && {
+          items: rows.map((r) => {
+            const structured = [
+              r.doseAmount.trim(),
+              ROUTES[r.route as keyof typeof ROUTES] ?? r.route,
+              FREQUENCIES[r.frequency as keyof typeof FREQUENCIES]?.label ?? r.frequency,
+              r.frequency === "PRN" && r.prnIndication.trim() ? `for ${r.prnIndication.trim()}` : "",
+              r.durationDays ? `for ${r.durationDays} days` : "",
+            ].filter(Boolean).join(" · ");
+            return {
+              genericId: r.genericOption!.id,
+              productId: r.productOption?.id ?? null,
+              // The instruction text is built from the structured fields.
+              // Inpatients: the prescriber's own text replaces it (as before).
+              // Outpatients: it's added after, e.g. "· after meals".
+              dosage: inpatient
+                ? r.dosage.trim() || structured
+                : [structured, r.dosage.trim()].filter(Boolean).join(" · "),
               doseAmount: r.doseAmount.trim(),
               route: r.route,
               frequency: r.frequency,
@@ -338,8 +335,8 @@ export default function PrescriptionModal({
               prnIndication: r.prnIndication.trim(),
               prnMaxPer24h: r.prnMaxPer24h || null,
               prnMinIntervalHours: r.prnMinIntervalHours || null,
-            }),
-          })),
+            };
+          }),
           overrides: Object.entries(overrides).map(([key, o]) => ({ key, reason: o.reason, note: o.note })),
         }),
       });
@@ -499,10 +496,10 @@ export default function PrescriptionModal({
                     />
                   )}
 
-                  {inpatient && (
+                  {(
                     <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-                        Ward medication chart
+                        {inpatient ? "Ward medication chart" : "Dose"}
                         {isHighAlert(row.genericOption?.name) && (
                           <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white normal-case tracking-normal">
                             High-alert medicine — second nurse check on giving
@@ -557,8 +554,7 @@ export default function PrescriptionModal({
 
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                      {inpatient ? "Additional instructions (optional)" : "Dosage Instructions"}{" "}
-                      {!inpatient && <span className="text-red-500">*</span>}
+                      Additional instructions (optional)
                     </label>
                     <input
                       type="text"
@@ -566,7 +562,7 @@ export default function PrescriptionModal({
                       onChange={(e) =>
                         handleDosageChange(row.rowId, e.target.value)
                       }
-                      placeholder="e.g. 500mg twice daily after meals"
+                      placeholder="e.g. after meals"
                       disabled={isSubmitting}
                       className={`w-full rounded-xl border bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 transition-all focus:bg-white focus:outline-none focus:ring-4 disabled:opacity-50 ${
                         errs.dosage

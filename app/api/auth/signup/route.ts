@@ -3,6 +3,8 @@ import {
   createOrganisationWithSuperadmin,
   validateRegistrationData,
 } from "@/lib/auth";
+import { normalizeEmail } from "@/lib/utils/normalizeEmail";
+import { LEGAL_LAST_UPDATED } from "@/lib/legal";
 
 export async function POST(request: NextRequest) {
   try {
@@ -11,16 +13,25 @@ export async function POST(request: NextRequest) {
       firstname,
       lastname,
       username,
-      email,
       password,
       confirmPassword,
       organisationName,
     } = body;
+    const email = typeof body.email === "string" ? normalizeEmail(body.email) : body.email;
 
     if (!organisationName || !String(organisationName).trim()) {
       return NextResponse.json(
         { error: "Validation failed", errors: { organisationName: "Organisation name is required" } },
         { status: 400 }
+      );
+    }
+
+    // The person signing up accepts the Terms and Privacy Policy for the
+    // facility; record when, and which version.
+    if (body.termsAccepted !== true) {
+      return NextResponse.json(
+        { error: "Validation failed", errors: { termsAccepted: "You must accept the Terms of Service and Privacy Policy" } },
+        { status: 400 },
       );
     }
 
@@ -38,6 +49,7 @@ export async function POST(request: NextRequest) {
       username,
       email,
       password,
+      termsVersion: LEGAL_LAST_UPDATED,
     });
 
     return NextResponse.json(

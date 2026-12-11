@@ -19,32 +19,32 @@ const features: Feature[] = [
     {
         icon: Network,
         title: "Interoperability",
-        desc: "Connect with any health system through FHIR and HL7 standards for seamless, real-time data exchange.",
+        desc: "Patient records export as FHIR R4, the standard Nigeria's national health information exchange is being built on.",
     },
     {
         icon: Sparkles,
-        title: "Smart Analytics",
-        desc: "Turn raw clinical data into actionable insight with AI-powered dashboards and population health views.",
+        title: "Dashboards",
+        desc: "See patient volume, revenue, outstanding bills and claims at a glance, by day, week or month.",
     },
     {
         icon: FileCheck2,
-        title: "Automated Billing",
-        desc: "A smart claims engine catches coding errors before submission — maximizing reimbursement and minimizing denials.",
+        title: "HMO Billing & Claims",
+        desc: "HMO price lists, authorization codes and claims tracked from consultation to payment, alongside cash, POS and transfer at the desk.",
     },
     {
         icon: FlaskConical,
-        title: "Lab Results Sync",
-        desc: "Real-time laboratory integrations with automatic flagging of abnormal values and longitudinal trend analysis.",
+        title: "Lab & Radiology",
+        desc: "Requests flow straight from the consultation to the lab or imaging team, with results uploaded back to the patient record.",
     },
     {
         icon: ShieldCheck,
-        title: "Enterprise Security",
-        desc: "AES-256 encryption at rest, TLS 1.3 in transit, and granular role-based access across every record.",
+        title: "Access Control & Audit",
+        desc: "Role-based access for every staff type, and an audit trail of who viewed or changed each record, all over HTTPS.",
     },
     {
         icon: Activity,
         title: "Clinical Workflows",
-        desc: "Specialty-specific templates and one-click ordering that adapt to how your practice actually works.",
+        desc: "ICD-11 diagnosis coding, admissions with wards and beds, vaccination schedules and pharmacy dispensing in one flow.",
     },
 ];
 

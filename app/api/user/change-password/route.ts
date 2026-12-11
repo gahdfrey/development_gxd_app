@@ -1,3 +1,4 @@
+import { passwordProblem } from "@/lib/passwordPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -27,11 +28,9 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    if (newPassword.length < 6) {
-      return NextResponse.json(
-        { error: "New password must be at least 6 characters" },
-        { status: 400 },
-      );
+    const passwordError = passwordProblem(newPassword);
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 });
     }
 
     // Fetch current hashed password

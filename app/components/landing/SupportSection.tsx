@@ -1,11 +1,17 @@
-import { ArrowRight, CheckCircle2, Quote, Star } from "lucide-react";
+import { ArrowRight, CheckCircle2, Mail, MessageCircle, Phone } from "lucide-react";
 import Reveal from "./Reveal";
 
 const supportPoints = [
-    "24/7 clinical support with an average response under 2 minutes",
-    "Dedicated 1-on-1 implementation specialists for every rollout",
-    "Ongoing training and certification for your entire staff",
-    "Guided data migration — most practices are live in 72 hours",
+    "Help setting up your facility, staff roles and HMO price lists",
+    "Training for each team: front desk, clinicians, lab, pharmacy and finance",
+    "Help bringing in your existing patient records",
+    "A Lagos-based team you can reach on WhatsApp, phone or email",
+];
+
+const contacts = [
+    { icon: MessageCircle, label: "WhatsApp", value: "+234 905 669 9774", href: "https://wa.me/2349056699774" },
+    { icon: Phone, label: "Phone", value: "+234 905 669 9774", href: "tel:+2349056699774" },
+    { icon: Mail, label: "Email", value: "info@carevault.com.ng", href: "mailto:info@carevault.com.ng" },
 ];
 
 export default function SupportSection() {
@@ -15,14 +21,14 @@ export default function SupportSection() {
                 <div className="grid lg:grid-cols-2 gap-16 lg:gap-20 items-center">
                     <Reveal>
                         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-blue-600 mb-4">
-                            World-class support
+                            Support
                         </p>
                         <h2 className="text-4xl lg:text-[2.75rem] font-bold tracking-tight text-slate-900 leading-tight">
                             A partner, not just a platform
                         </h2>
                         <p className="mt-5 text-lg text-slate-600 leading-relaxed">
-                            We&apos;re here when you need us most. Our dedicated clinical support team
-                            is available around the clock, so your facility never skips a beat.
+                            We work with your team through setup and go-live, and stay reachable
+                            afterwards when something needs fixing.
                         </p>
 
                         <ul className="mt-9 space-y-4">
@@ -44,34 +50,26 @@ export default function SupportSection() {
                     </Reveal>
 
                     <Reveal delay={0.12}>
-                        <figure className="relative rounded-3xl border border-slate-200/80 bg-gradient-to-b from-slate-50 to-white p-9 lg:p-12 shadow-[0_24px_64px_-32px_rgba(15,23,42,0.25)]">
-                            <Quote className="absolute right-9 top-9 h-10 w-10 text-blue-100" strokeWidth={1.5} aria-hidden />
-
-                            <div className="flex gap-1 mb-7">
-                                {Array.from({ length: 5 }).map((_, i) => (
-                                    <Star key={i} className="h-4.5 w-4.5 fill-amber-400 text-amber-400" />
+                        <div className="rounded-3xl border border-slate-200/80 bg-slate-50 p-9 lg:p-12">
+                            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500 mb-6">
+                                Talk to a real person
+                            </p>
+                            <ul className="space-y-5">
+                                {contacts.map((c) => (
+                                    <li key={c.label}>
+                                        <a href={c.href} className="flex items-center gap-4 group">
+                                            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white">
+                                                <c.icon className="h-5 w-5" strokeWidth={1.75} />
+                                            </span>
+                                            <span>
+                                                <span className="block text-sm text-slate-500">{c.label}</span>
+                                                <span className="block font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">{c.value}</span>
+                                            </span>
+                                        </a>
+                                    </li>
                                 ))}
-                            </div>
-
-                            <blockquote className="text-xl lg:text-[22px] font-medium leading-relaxed tracking-tight text-slate-800">
-                                &ldquo;The response time is incredible. Whenever we have a critical
-                                update or need assistance during late shifts, the CareVault team is
-                                there within minutes. It&apos;s a level of partnership we haven&apos;t
-                                found anywhere else.&rdquo;
-                            </blockquote>
-
-                            <figcaption className="mt-9 flex items-center gap-4 border-t border-slate-200/80 pt-7">
-                                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
-                                    SJ
-                                </span>
-                                <div>
-                                    <p className="font-bold text-slate-900">Dr. Sarah Jenkins</p>
-                                    <p className="text-sm text-slate-500">
-                                        Chief Medical Officer, City General Hospital
-                                    </p>
-                                </div>
-                            </figcaption>
-                        </figure>
+                            </ul>
+                        </div>
                     </Reveal>
                 </div>
             </div>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Logo } from "@/app/components/ui/Logo";
+import { PASSWORD_MIN_LENGTH, passwordProblem } from "@/lib/passwordPolicy";
 
 interface FormData {
   organisationName: string;
@@ -178,7 +179,7 @@ export default function CustomSignUpForm() {
                 ? "border-red-500 bg-red-50"
                 : "border-gray-300"
             }`}
-            placeholder="e.g., Dleventh Clinic"
+            placeholder="e.g., Sunrise Specialist Clinic"
           />
           {errors.organisationName && (
             <p className="mt-1 text-xs text-red-500">
@@ -328,15 +329,7 @@ export default function CustomSignUpForm() {
               <input
                 {...register("password", {
                   required: "Password is required",
-                  minLength: {
-                    value: 8,
-                    message: "Password must be at least 8 characters long",
-                  },
-                  pattern: {
-                    value: /(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/,
-                    message:
-                      "Password needs at least one uppercase letter, one lowercase letter, and one number",
-                  },
+                  validate: (v) => passwordProblem(v) ?? true,
                   onChange: handleInputChange("password"),
                 })}
                 type={showPassword ? "text" : "password"}
@@ -346,7 +339,7 @@ export default function CustomSignUpForm() {
                     ? "border-red-500 bg-red-50"
                     : "border-gray-300"
                 }`}
-                placeholder="At least 8 characters"
+                placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               />
               <button
                 type="button"
@@ -424,14 +417,18 @@ export default function CustomSignUpForm() {
             <span>
               I accept the{" "}
               <a
-                href="#"
+                href="/terms"
+                target="_blank"
+                rel="noopener"
                 className="text-blue-600 hover:text-blue-800 font-medium transition-colors"
               >
                 Terms of Service
               </a>{" "}
               and{" "}
               <a
-                href="#"
+                href="/privacy"
+                target="_blank"
+                rel="noopener"
                 className="text-blue-600 hover:text-blue-800 font-medium transition-colors"
               >
                 Privacy Policy

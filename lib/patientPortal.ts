@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { and, eq, ilike } from "drizzle-orm";
+import { normalizeEmail } from "@/lib/utils/normalizeEmail";
 import { db } from "@/lib/db";
 import { roles, users } from "@/lib/db/schema";
 
@@ -33,7 +34,7 @@ export async function createPatientPortalAccount(
     firstname: p.firstname,
     lastname: p.lastname,
     username,
-    email: p.email,
+    email: normalizeEmail(p.email),
     password: hashedPassword,
     roleId: patientRole?.id ?? null,
     patientId: p.patientId,

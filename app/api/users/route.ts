@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { users, roles, departments } from "@/lib/db/schema";
 import bcrypt from "bcryptjs";
 import { desc, eq, or, ilike, and, not, isNull } from "drizzle-orm";
+import { normalizeEmail } from "@/lib/utils/normalizeEmail";
+import { passwordProblem } from "@/lib/passwordPolicy";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 
@@ -65,6 +67,10 @@ export async function POST(request: Request) {
     if (!username || !email || !firstname || !lastname || !password) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
+    const passwordError = passwordProblem(password);
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 });
+    }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -72,7 +78,7 @@ export async function POST(request: Request) {
       .insert(users)
       .values({
         organisationId: orgId,
-        username, email, firstname, lastname,
+        username, email: normalizeEmail(email), firstname, lastname,
         gender: gender?.trim() || null,
         password: hashedPassword,
         roleId: roleId || null,
