@@ -13,6 +13,72 @@ interface Organisation {
   phone: string | null;
   address: string | null;
   createdAt: string;
+  verificationStatus: "unverified" | "submitted" | "verified" | "rejected";
+  cacNumber: string | null;
+  facilityLicenceNumber: string | null;
+  medicalDirectorName: string | null;
+  medicalDirectorMdcn: string | null;
+  verificationNote: string | null;
+}
+
+const STATUS_BADGE: Record<Organisation["verificationStatus"], string> = {
+  unverified: "bg-gray-100 text-gray-600 border-gray-300",
+  submitted: "bg-blue-50 text-blue-700 border-blue-200",
+  verified: "bg-green-50 text-green-700 border-green-200",
+  rejected: "bg-amber-50 text-amber-800 border-amber-200",
+};
+const STATUS_LABEL: Record<Organisation["verificationStatus"], string> = {
+  unverified: "Not submitted",
+  submitted: "Awaiting review",
+  verified: "Verified",
+  rejected: "Needs changes",
+};
+
+/** Platform-admin review of a facility's KYB details. */
+function VerificationReview({ org, onDone }: { org: Organisation; onDone: () => void }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const decide = async (decision: "verify" | "reject") => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/organisations/${org.id}/verification`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, note }),
+      });
+      const json = await res.json();
+      if (!res.ok) return setError(json.error || "Failed");
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="bg-white border border-blue-200 rounded-xl p-4 sm:p-6 space-y-4 mb-6">
+      <h2 className="font-semibold text-gray-800">Verify {org.name}</h2>
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+        <div><dt className="text-gray-500">CAC number</dt><dd className="font-medium">{org.cacNumber ?? "—"}</dd></div>
+        <div><dt className="text-gray-500">Facility licence</dt><dd className="font-medium">{org.facilityLicenceNumber ?? "—"}</dd></div>
+        <div><dt className="text-gray-500">Medical director</dt><dd className="font-medium">{org.medicalDirectorName ?? "—"}</dd></div>
+        <div><dt className="text-gray-500">MDCN number</dt><dd className="font-medium">{org.medicalDirectorMdcn ?? "—"}</dd></div>
+      </dl>
+      <p className="text-xs text-gray-500">Check these against the CAC public search, the state licensing body and the MDCN register before approving.</p>
+      <textarea
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="If rejecting: what the facility needs to fix"
+        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+        rows={2}
+      />
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <div className="flex gap-2">
+        <button disabled={busy} onClick={() => decide("verify")} className="px-4 py-2 text-sm font-semibold rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-60">Approve</button>
+        <button disabled={busy} onClick={() => decide("reject")} className="px-4 py-2 text-sm font-semibold rounded-lg border border-amber-300 text-amber-800 hover:bg-amber-50 disabled:opacity-60">Ask for changes</button>
+      </div>
+    </div>
+  );
 }
 
 const emptyOrgForm = { name: "", slug: "", email: "", phone: "", address: "" };
@@ -31,6 +97,7 @@ export default function AdminOrganisationsPage() {
   const [creatingUser, setCreatingUser] = useState(false);
   const [userError, setUserError]     = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
+  const [reviewOrgId, setReviewOrgId] = useState<number | null>(null);
 
   async function handleCreateOrg(e: React.FormEvent) {
     e.preventDefault();
@@ -202,6 +269,7 @@ export default function AdminOrganisationsPage() {
               <th className="px-4 py-3 text-left font-medium text-gray-600">Email</th>
               <th className="px-4 py-3 text-left font-medium text-gray-600">Phone</th>
               <th className="px-4 py-3 text-left font-medium text-gray-600 w-28">Created</th>
+              <th className="px-4 py-3 text-left font-medium text-gray-600 w-36">Verification</th>
               <th className="px-4 py-3 text-left font-medium text-gray-600 w-28">Action</th>
             </tr>
           </thead>
@@ -214,6 +282,16 @@ export default function AdminOrganisationsPage() {
                 <td className="px-4 py-3 text-gray-600">{org.email ?? "—"}</td>
                 <td className="px-4 py-3 text-gray-600">{org.phone ?? "—"}</td>
                 <td className="px-4 py-3 text-gray-500">{new Date(org.createdAt).toLocaleDateString()}</td>
+                <td className="px-4 py-3">
+                  <button
+                    onClick={() => setReviewOrgId(reviewOrgId === org.id ? null : org.id)}
+                    disabled={org.verificationStatus === "verified"}
+                    className={`px-2 py-0.5 text-xs font-medium rounded-full border ${STATUS_BADGE[org.verificationStatus] ?? STATUS_BADGE.unverified} disabled:cursor-default`}
+                    title={org.verificationStatus === "verified" ? undefined : "Review"}
+                  >
+                    {STATUS_LABEL[org.verificationStatus] ?? org.verificationStatus}
+                  </button>
+                </td>
                 <td className="px-4 py-3">
                   <button
                     onClick={() => openAdminForm(org.id)}
@@ -229,12 +307,19 @@ export default function AdminOrganisationsPage() {
               </tr>
             )) : (
               <tr>
-                <td colSpan={7} className="px-4 py-6 sm:py-10 text-center text-gray-400">No organisations yet</td>
+                <td colSpan={8} className="px-4 py-6 sm:py-10 text-center text-gray-400">No organisations yet</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
+
+      {reviewOrgId !== null && orgs.find((o) => o.id === reviewOrgId) && (
+        <VerificationReview
+          org={orgs.find((o) => o.id === reviewOrgId)!}
+          onDone={() => { setReviewOrgId(null); mutate(); }}
+        />
+      )}
 
       {/* ── Create Admin User Form ───────────────────────────────────────────── */}
       {activeAdminOrg !== null && (
@@ -302,7 +387,8 @@ export default function AdminOrganisationsPage() {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                 value={userForm.password}
                 onChange={(e) => setUserForm((f) => ({ ...f, password: e.target.value }))}
-                placeholder="Min. 8 characters"
+                placeholder="Min. 12 characters"
+                minLength={12}
                 required
               />
             </div>

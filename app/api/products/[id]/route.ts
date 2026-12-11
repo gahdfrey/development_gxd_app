@@ -81,6 +81,24 @@ export async function PATCH(
     if (price !== undefined && (isNaN(price) || price < 0)) {
       return NextResponse.json({ error: "Price must be a positive number" }, { status: 400 });
     }
+    // An unpriced prescribable product reaches the pharmacy as ₦0. Check the
+    // values this update would leave in place.
+    if (price !== undefined || isPrescribable !== undefined) {
+      let effectivePrice = price;
+      let effectivePrescribable = isPrescribable;
+      if (effectivePrice === undefined || effectivePrescribable === undefined) {
+        const [current] = await db
+          .select({ price: products.price, isPrescribable: products.isPrescribable })
+          .from(products)
+          .where(and(eq(products.id, id), eq(products.organisationId, orgId), isNull(products.deletedAt)));
+        if (!current) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+        effectivePrice ??= current.price;
+        effectivePrescribable ??= current.isPrescribable;
+      }
+      if (effectivePrescribable && !(effectivePrice > 0)) {
+        return NextResponse.json({ error: "A product that doctors can prescribe needs a price. Set its price, or untick Prescribable." }, { status: 400 });
+      }
+    }
     if (category !== undefined && !VALID_CATEGORIES.includes(category)) {
       return NextResponse.json({ error: "Invalid category" }, { status: 400 });
     }

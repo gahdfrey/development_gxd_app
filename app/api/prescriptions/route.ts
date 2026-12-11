@@ -132,10 +132,12 @@ export async function POST(req: NextRequest) {
       if (item.route != null && item.route !== "" && !(item.route in ROUTES)) {
         return NextResponse.json({ error: "Invalid route" }, { status: 400 });
       }
-      if (admissionId != null) {
-        if (!item.doseAmount?.trim()) return NextResponse.json({ error: "Inpatient prescriptions need a dose (e.g. 500 mg)" }, { status: 400 });
-        if (!item.route) return NextResponse.json({ error: "Inpatient prescriptions need a route" }, { status: 400 });
-        if (!item.frequency) return NextResponse.json({ error: "Inpatient prescriptions need a frequency" }, { status: 400 });
+      // Every prescription has a structured dose, route and frequency (not
+      // just free text), so the pharmacy and ward see exactly what was meant.
+      {
+        if (!item.doseAmount?.trim()) return NextResponse.json({ error: "Each prescription needs a dose (e.g. 500 mg)" }, { status: 400 });
+        if (!item.route) return NextResponse.json({ error: "Each prescription needs a route" }, { status: 400 });
+        if (!item.frequency) return NextResponse.json({ error: "Each prescription needs a frequency" }, { status: 400 });
         if (item.frequency === "PRN" && !item.prnIndication?.trim()) {
           return NextResponse.json({ error: "As-needed (PRN) prescriptions need an indication, e.g. “for pain”" }, { status: 400 });
         }

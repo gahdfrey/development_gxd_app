@@ -13,16 +13,16 @@ import { LogoMark } from "@/app/components/ui/Logo";
 
 const bullets = [
     {
-        title: "Unified patient profiles",
-        desc: "Access comprehensive histories across different networks through FHIR standards.",
+        title: "One record per patient",
+        desc: "Duplicate-patient checks at registration and a full history across every visit, exportable as FHIR.",
     },
     {
-        title: "Real-time lab connectivity",
-        desc: "Instant result transmission with automatic integration into specialty-specific flows.",
+        title: "Lab and imaging in the loop",
+        desc: "Requests go straight to your lab and radiology teams, and results come back to the patient record.",
     },
     {
-        title: "E-prescribing built in",
-        desc: "Route prescriptions to any pharmacy with formulary checks and interaction alerts.",
+        title: "Prescribing with safety checks",
+        desc: "Prescriptions reach your pharmacy with allergy alerts and brand or generic substitution.",
     },
 ];
 
@@ -101,8 +101,8 @@ export default function InteroperabilitySection() {
                             Connected to your entire care ecosystem
                         </h2>
                         <p className="mt-5 text-lg text-slate-600 leading-relaxed">
-                            CareVault bridges the gap between pharmacies, labs, imaging centers, and
-                            other providers — instantly, and without the fax machine.
+                            CareVault connects your consulting rooms, pharmacy, lab, imaging and billing
+                            desk — so a patient&apos;s journey never depends on a paper folder.
                         </p>
 
                         <ul className="mt-10 space-y-6">

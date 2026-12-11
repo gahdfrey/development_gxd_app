@@ -16,6 +16,7 @@ export const authConfig = {
         token.patientId = user.patientId ?? null;
         token.organisationId = user.organisationId;
         token.isPlatformAdmin = user.isPlatformAdmin ?? false;
+        token.mfaSetupRequired = user.mfaSetupRequired ?? false;
       }
       return token;
     },
@@ -29,11 +30,29 @@ export const authConfig = {
         session.user.patientId = (token.patientId as number | null) ?? null;
         session.user.organisationId = token.organisationId as number;
         session.user.isPlatformAdmin = token.isPlatformAdmin as boolean;
+        session.user.mfaSetupRequired = (token.mfaSetupRequired as boolean | undefined) ?? false;
       }
       return session;
     },
     authorized({ auth, request: { nextUrl } }) {
       const isLoggedIn = !!auth?.user;
+
+      // A Superadmin who hasn't set up two-step sign-in can only reach the
+      // setup page and the APIs it needs, until they finish it.
+      if (isLoggedIn && auth?.user?.mfaSetupRequired) {
+        const p = nextUrl.pathname;
+        const allowed =
+          p === "/settings/security" ||
+          p.startsWith("/api/auth") ||
+          p.startsWith("/api/user/mfa") ||
+          p === "/api/wai";
+        if (!allowed) {
+          if (p.startsWith("/api")) {
+            return Response.json({ error: "Set up two-step sign-in to continue." }, { status: 403 });
+          }
+          return Response.redirect(new URL("/settings/security?required=1", nextUrl));
+        }
+      }
 
       // API routes: deny by default. Only NextAuth, login/signup, the
       // public landing-page contact form, the payment gateway webhook, and

@@ -1,0 +1,4 @@
+Contact: mailto:info@carevault.com.ng
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://carevault.com.ng/.well-known/security.txt

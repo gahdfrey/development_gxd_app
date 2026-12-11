@@ -6,11 +6,12 @@ import { Menu, X } from "lucide-react";
 import { Logo } from "@/app/components/ui/Logo";
 
 const navLinks = [
-    { label: "Features", href: "#features" },
-    { label: "Platform", href: "#platform" },
-    { label: "Impact", href: "#impact" },
-    { label: "Support", href: "#support" },
-    { label: "Contact", href: "#contact" },
+    { label: "Features", href: "/#features" },
+    { label: "Platform", href: "/#platform" },
+    { label: "Why CareVault", href: "/#nigeria" },
+    { label: "Support", href: "/#support" },
+    { label: "Pricing", href: "/#pricing" },
+    { label: "Contact", href: "/#contact" },
 ];
 
 export default function Navbar() {

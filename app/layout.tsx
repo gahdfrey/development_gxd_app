@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 
 const title = "CareVault — The Modern EHR for Connected Care";
 const description =
-  "CareVault unifies charts, labs, scheduling, and billing into one fast, HIPAA-compliant workspace built for clinicians.";
+  "CareVault brings records, labs, pharmacy, admissions and HMO billing into one fast workspace built for Nigerian hospitals and clinics.";
 
 // Icons and the link-preview image come from the file conventions in this folder
 // (favicon.ico, icon.svg, apple-icon.png, opengraph-image.png, twitter-image.png) and

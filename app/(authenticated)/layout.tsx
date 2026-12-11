@@ -9,6 +9,7 @@ import MainContent from "../components/MainContent";
 import RouteGuard from "../components/RouteGuard";
 import DashboardLoadingOverlay from "@/app/components/DashboardLoadingOverlay";
 import WelcomeBanner from "@/app/components/WelcomeBanner";
+import FacilityVerificationBanner from "@/app/components/FacilityVerificationBanner";
 
 export default async function AuthenticatedLayout({
   children,
@@ -29,7 +30,7 @@ export default async function AuthenticatedLayout({
           <DashboardLoadingOverlay />
           <NavigationBar session={session} />
           <SideMenu />
-          <MainContent><RouteGuard>{children}</RouteGuard></MainContent>
+          <MainContent><FacilityVerificationBanner /><RouteGuard>{children}</RouteGuard></MainContent>
         </div>
       </ClientLayout>
     </Providers>

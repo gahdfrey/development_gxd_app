@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "CareVault",
     short_name: "CareVault",
-    description: "The EHR built for the way clinicians think.",
+    description: "The EHR built for Nigerian hospitals and clinics.",
     start_url: "/",
     display: "standalone",
     background_color: "#FFFFFF",

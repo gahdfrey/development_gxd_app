@@ -13,11 +13,10 @@ import {
     Users,
 } from "lucide-react";
 
-const trustedBy = ["Northline Health", "Beacon Medical", "St. Aurelia", "CarePoint", "Vantage Clinics"];
 
 const patients = [
-    { initials: "MR", name: "Maria Rodriguez", detail: "Annual physical · 9:30 AM", status: "Checked in", statusClass: "bg-emerald-50 text-emerald-700" },
-    { initials: "JT", name: "James Thornton", detail: "Lab review · 10:15 AM", status: "Waiting", statusClass: "bg-amber-50 text-amber-700" },
+    { initials: "CO", name: "Chinedu Okeke", detail: "HMO follow-up · 9:30 AM", status: "Checked in", statusClass: "bg-emerald-50 text-emerald-700" },
+    { initials: "FB", name: "Fatima Bello", detail: "Lab review · 10:15 AM", status: "Waiting", statusClass: "bg-amber-50 text-amber-700" },
     { initials: "AO", name: "Adaeze Okafor", detail: "Follow-up · 11:00 AM", status: "Scheduled", statusClass: "bg-slate-100 text-slate-600" },
 ];
 
@@ -62,7 +61,7 @@ function DashboardMockup() {
                         {/* Header row */}
                         <div className="flex items-center justify-between gap-3">
                             <div>
-                                <p className="text-[13px] font-semibold text-slate-900">Good morning, Dr. Jenkins</p>
+                                <p className="text-[13px] font-semibold text-slate-900">Good morning, Dr. Adebayo</p>
                                 <p className="text-[11px] text-slate-400">Tuesday · 14 appointments today</p>
                             </div>
                             <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
@@ -147,11 +146,11 @@ function DashboardMockup() {
                 </div>
             </div>
 
-            {/* Floating card: uptime */}
+            {/* Floating card: HMO authorization */}
             <div className="absolute -right-2 sm:-right-6 -top-5 rounded-xl bg-white ring-1 ring-slate-900/10 shadow-xl px-4 py-3">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Uptime</p>
+                <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">HMO authorization</p>
                 <p className="text-base font-bold text-slate-900">
-                    99.99% <span className="text-[10px] font-semibold text-emerald-600 align-middle">SLA</span>
+                    Approved <span className="text-[10px] font-semibold text-emerald-600 align-middle">code received</span>
                 </p>
             </div>
         </div>
@@ -182,7 +181,7 @@ export default function HeroSection() {
                         <motion.div {...fadeUp(0)}>
                             <span className="inline-flex items-center gap-2 rounded-full border border-blue-200/80 bg-blue-50/80 px-3.5 py-1.5 text-xs font-semibold text-blue-700">
                                 <ShieldCheck className="h-3.5 w-3.5" />
-                                Built for HIPAA &amp; GDPR-aligned data protection
+                                Designed around Nigeria&apos;s Data Protection Act (NDPA)
                             </span>
                         </motion.div>
 
@@ -195,9 +194,10 @@ export default function HeroSection() {
                         </motion.h1>
 
                         <motion.p {...fadeUp(0.16)} className="mt-6 text-lg leading-relaxed text-slate-600">
-                            CareVault unifies charts, labs, scheduling, and billing into one fast,
-                            intuitive workspace — so your team spends less time on screens and more
-                            time with patients.
+                            CareVault brings patient records, labs, pharmacy, admissions and HMO
+                            billing into one fast workspace built for Nigerian hospitals and
+                            clinics — so your team spends less time on paperwork and more time with
+                            patients.
                         </motion.p>
 
                         <motion.div {...fadeUp(0.24)} className="mt-9 flex flex-wrap items-center gap-3.5">
@@ -230,19 +230,6 @@ export default function HeroSection() {
                     </motion.div>
                 </div>
 
-                {/* Trust strip */}
-                <motion.div {...fadeUp(0.4)} className="mt-20 lg:mt-24 border-t border-slate-200/80 pt-8">
-                    <p className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 mb-6">
-                        Trusted by leading care teams
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-x-10 gap-y-4">
-                        {trustedBy.map((name) => (
-                            <span key={name} className="text-[15px] font-semibold tracking-tight text-slate-400/90">
-                                {name}
-                            </span>
-                        ))}
-                    </div>
-                </motion.div>
             </div>
         </section>
     );

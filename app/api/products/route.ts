@@ -78,6 +78,8 @@ export async function POST(request: NextRequest) {
     if (!name?.trim()) return NextResponse.json({ error: "Product name is required" }, { status: 400 });
     if (!unitsPerCase || unitsPerCase < 1) return NextResponse.json({ error: "Units per case must be at least 1" }, { status: 400 });
     if (price !== undefined && (isNaN(price) || price < 0)) return NextResponse.json({ error: "Price must be a positive number" }, { status: 400 });
+    // An unpriced prescribable product reaches the pharmacy as ₦0.
+    if (isPrescribable && !(price > 0)) return NextResponse.json({ error: "A product that doctors can prescribe needs a price. Set its price, or untick Prescribable." }, { status: 400 });
 
     const VALID_CATEGORIES = ["pharmacy", "laboratory", "radiology", "general"];
     if (category && !VALID_CATEGORIES.includes(category)) return NextResponse.json({ error: "Invalid category" }, { status: 400 });

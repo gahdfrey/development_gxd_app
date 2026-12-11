@@ -91,11 +91,16 @@ export default function ProductsPage() {
   };
 
   const togglePrescribable = async (product: Product) => {
-    await fetch(`/api/products/${product.id}`, {
+    const res = await fetch(`/api/products/${product.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isPrescribable: !product.isPrescribable }),
     });
+    if (!res.ok) {
+      // e.g. "needs a price" when marking an unpriced product prescribable
+      const json = await res.json().catch(() => ({}));
+      window.alert(json.error || "Couldn't update this product.");
+    }
     mutate();
   };
 

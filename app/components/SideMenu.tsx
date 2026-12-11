@@ -703,11 +703,11 @@ export default function SideMenu() {
                   isExpanded ? "max-w-48 opacity-100" : "max-w-0 opacity-0"
                 }`}
               >
-                Supply Orders
+                Supply Fulfilment
               </span>
               {!isExpanded && (
                 <div className="absolute left-full ml-2 px-2 py-1 bg-gray-900 text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pointer-events-none">
-                  Supply Orders
+                  Supply Fulfilment
                 </div>
               )}
             </Link>
@@ -731,11 +731,11 @@ export default function SideMenu() {
                 </svg>
               </div>
               <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 ${isExpanded ? "max-w-48 opacity-100" : "max-w-0 opacity-0"}`}>
-                Orders
+                Request Supplies
               </span>
               {!isExpanded && (
                 <div className="absolute left-full ml-2 px-2 py-1 bg-gray-900 text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pointer-events-none">
-                  Orders
+                  Request Supplies
                 </div>
               )}
             </Link>

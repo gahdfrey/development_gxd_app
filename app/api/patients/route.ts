@@ -10,6 +10,8 @@ import { findMatches } from "@/lib/mpi/candidates";
 import { raiseAuthorizationsForOrders } from "@/lib/billing/authorizations";
 import { referralDiscount } from "@/lib/referrals";
 import { createPatientPortalAccount } from "@/lib/patientPortal";
+import { patientRegistrationBlockedReason } from "@/lib/facilityVerification";
+import { normalizeEmail } from "@/lib/utils/normalizeEmail";
 import { getPageParams, paginated } from "@/lib/pagination";
 
 export async function GET(request: Request) {
@@ -122,6 +124,12 @@ export async function POST(request: Request) {
     if (authz.error) return authz.error;
     const { orgId, userId: actorId, userEmail: actorEmail } = authz.ctx;
 
+    // Real patient data only goes into verified facilities.
+    const blockedReason = await patientRegistrationBlockedReason(orgId);
+    if (blockedReason) {
+      return NextResponse.json({ error: blockedReason, code: "facility_unverified" }, { status: 403 });
+    }
+
     const body = await request.json();
     const {
       firstname, lastname, gender, dob, maidenName, email,
@@ -166,7 +174,7 @@ export async function POST(request: Request) {
       const [existingPortalUser] = await db
         .select({ id: users.id })
         .from(users)
-        .where(and(eq(users.email, email.trim()), eq(users.organisationId, orgId)))
+        .where(and(eq(users.email, normalizeEmail(email)), eq(users.organisationId, orgId)))
         .limit(1);
       if (existingPortalUser) {
         return NextResponse.json(
@@ -291,7 +299,7 @@ export async function POST(request: Request) {
         nin: cleanNin,
         firstname, lastname, gender, dob,
         maidenName: maidenName || null,
-        email: email?.trim() || null,
+        email: email?.trim() ? normalizeEmail(email) : null,
         countryCode, phone, insuranceType,
         hmoId: hmoId ? parseInt(hmoId) : null,
         policyNumber: policyNumber || null,
@@ -426,7 +434,7 @@ export async function POST(request: Request) {
     if (email?.trim()) {
       try {
         await createPatientPortalAccount(db, {
-          orgId, patientId: newPatient.id, firstname, lastname, email: email.trim(),
+          orgId, patientId: newPatient.id, firstname, lastname, email: normalizeEmail(email),
         });
       } catch (portalErr) {
         console.warn("Could not create patient portal account:", portalErr);

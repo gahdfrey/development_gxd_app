@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, roles } from "@/lib/db/schema";
 import { eq, and, ilike } from "drizzle-orm";
+import { normalizeEmail } from "@/lib/utils/normalizeEmail";
+import { passwordProblem } from "@/lib/passwordPolicy";
 import { auth } from "@/auth";
 import bcrypt from "bcryptjs";
 import { APP_MODULES, APP_PERMISSIONS } from "@/lib/constants";
@@ -60,14 +62,15 @@ export async function POST(
     if (!firstname?.trim() || !lastname?.trim() || !username?.trim() || !email?.trim() || !password) {
       return NextResponse.json({ error: "All fields are required" }, { status: 400 });
     }
-    if (password.length < 8) {
-      return NextResponse.json({ error: "Password must be at least 8 characters" }, { status: 400 });
+    const passwordError = passwordProblem(password);
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 });
     }
 
     // Run duplicate checks and password hash in parallel
     const [existingEmail, existingUsername, hashedPassword] = await Promise.all([
       db.select({ id: users.id }).from(users)
-        .where(and(ilike(users.email, email.trim()), eq(users.organisationId, organisationId)))
+        .where(and(ilike(users.email, normalizeEmail(email)), eq(users.organisationId, organisationId)))
         .limit(1),
       db.select({ id: users.id }).from(users)
         .where(and(ilike(users.username, username.trim()), eq(users.organisationId, organisationId)))
@@ -91,7 +94,7 @@ export async function POST(
         firstname: firstname.trim(),
         lastname: lastname.trim(),
         username: username.trim(),
-        email: email.trim(),
+        email: normalizeEmail(email),
         password: hashedPassword,
         organisationId,
         roleId: superAdminRoleId,
