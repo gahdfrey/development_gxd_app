@@ -7,7 +7,7 @@ import { getOrgId } from "@/lib/org";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { applyRegistrationInsurance, hmoBelongsToOrg } from "@/lib/billing/coverage";
-import { createPatientPortalAccount } from "@/lib/patientPortal";
+import { createPatientPortalAccount, invitePatientToPortal } from "@/lib/patientPortal";
 
 export async function GET(
   request: Request,
@@ -219,7 +219,8 @@ export async function PUT(
         .limit(1);
       if (!portalUser) {
         try {
-          await createPatientPortalAccount(db, { orgId, patientId: id, firstname, lastname, email: cleanEmail });
+          const portalUserId = await createPatientPortalAccount(db, { orgId, patientId: id, firstname, lastname, email: cleanEmail });
+          void invitePatientToPortal({ userId: portalUserId, orgId, email: cleanEmail, firstname });
         } catch (portalErr) {
           console.warn("Could not create patient portal account:", portalErr);
         }

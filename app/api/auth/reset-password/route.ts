@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { passwordResetTokens, users } from "@/lib/db/schema";
 import { logAudit } from "@/lib/audit";
 import { passwordProblem } from "@/lib/passwordPolicy";
+import { hashPasswordToken } from "@/lib/passwordTokens";
 
 /**
  * POST /api/auth/reset-password { token, password } — public (under /api/auth).
@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: passwordError }, { status: 400 });
     }
 
-    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const tokenHash = hashPasswordToken(token);
     const now = new Date();
     const [row] = await db
       .select({ id: passwordResetTokens.id, userId: passwordResetTokens.userId, email: users.email, organisationId: users.organisationId })

@@ -54,7 +54,13 @@ export default function LoginForm() {
         redirect: false,
       });
 
-      if (result?.code === "mfa_required") {
+      if (result?.code === "password_reset_required") {
+        setNeedsCode(false);
+        showToast(
+          "For your security, please set a new password. Use \"Forgot password?\" below and we'll email you a link.",
+          "error",
+        );
+      } else if (result?.code === "mfa_required") {
         setNeedsCode(true);
       } else if (result?.code === "mfa_invalid") {
         setMfaCode("");

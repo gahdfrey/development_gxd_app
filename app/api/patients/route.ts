@@ -9,7 +9,7 @@ import { applyRegistrationInsurance, hmoBelongsToOrg } from "@/lib/billing/cover
 import { findMatches } from "@/lib/mpi/candidates";
 import { raiseAuthorizationsForOrders } from "@/lib/billing/authorizations";
 import { referralDiscount } from "@/lib/referrals";
-import { createPatientPortalAccount } from "@/lib/patientPortal";
+import { createPatientPortalAccount, invitePatientToPortal } from "@/lib/patientPortal";
 import { patientRegistrationBlockedReason } from "@/lib/facilityVerification";
 import { normalizeEmail } from "@/lib/utils/normalizeEmail";
 import { getPageParams, paginated } from "@/lib/pagination";
@@ -433,9 +433,10 @@ export async function POST(request: Request) {
 
     if (email?.trim()) {
       try {
-        await createPatientPortalAccount(db, {
+        const portalUserId = await createPatientPortalAccount(db, {
           orgId, patientId: newPatient.id, firstname, lastname, email: normalizeEmail(email),
         });
+        void invitePatientToPortal({ userId: portalUserId, orgId, email, firstname });
       } catch (portalErr) {
         console.warn("Could not create patient portal account:", portalErr);
       }
