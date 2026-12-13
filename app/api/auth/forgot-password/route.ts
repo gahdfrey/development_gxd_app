@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { passwordResetTokens, users } from "@/lib/db/schema";
 import { logAudit } from "@/lib/audit";
-import { appBaseUrl, sendAccountEmail } from "@/lib/mailer";
+import { sendAccountEmail } from "@/lib/mailer";
+import { createPasswordLink } from "@/lib/passwordTokens";
 import { normalizeEmail } from "@/lib/utils/normalizeEmail";
 
 /**
@@ -41,6 +41,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Throttle: stops the form being used to flood someone's inbox.
+    // Counts invitations too, which is fine: they are also emailed links.
     const [{ recent }] = await db
       .select({ recent: sql<number>`count(*)::int` })
       .from(passwordResetTokens)
@@ -50,15 +51,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(GENERIC_REPLY);
     }
 
-    const token = crypto.randomBytes(32).toString("base64url");
-    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-    await db.insert(passwordResetTokens).values({
-      userId: user.id,
-      tokenHash,
-      expiresAt: new Date(Date.now() + RESET_TTL_MINUTES * 60 * 1000),
-    });
-
-    const link = `${appBaseUrl()}/reset-password?token=${token}`;
+    const link = await createPasswordLink(user.id, RESET_TTL_MINUTES);
     try {
       await sendAccountEmail(
         user.email,

@@ -4,6 +4,7 @@
  * Usage: DATABASE_URL="..." npx tsx lib/db/backfill-patient-accounts.ts
  */
 import "dotenv/config";
+import crypto from "crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import bcrypt from "bcryptjs";
@@ -24,7 +25,8 @@ async function main() {
 
   console.log(`Found ${toCreate.length} patients needing portal accounts...\n`);
 
-  const hashedPassword = await bcrypt.hash("Password1", 10);
+  // Random and never shared: patients set their own via "Forgot password?".
+  const hashedPassword = await bcrypt.hash(crypto.randomBytes(32).toString("base64url"), 10);
   let created = 0;
   let skipped = 0;
 
