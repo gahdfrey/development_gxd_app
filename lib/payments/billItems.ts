@@ -87,10 +87,10 @@ export async function resolvePortalBill(orgId: number, patientId: number, items:
   const totalAmount = itemsForPayment.reduce((sum, i) => sum + i.amount, 0);
 
   if (totalAmount <= 0) {
-    const hmoCovered = [...priced.values()].some((p) => p.basis === "covered");
+    const hmoCovered = [...priced.values()].some((p) => p.payerCovers > 0);
     return {
       error: hmoCovered
-        ? "The selected items are fully covered by your HMO — there's nothing for you to pay. The hospital's finance desk will clear them."
+        ? "The selected items are fully covered by your insurance — there's nothing for you to pay. The hospital's finance desk will clear them."
         : "Nothing payable was found for the selected items",
       status: 400,
     };

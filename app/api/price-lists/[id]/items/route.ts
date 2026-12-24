@@ -15,6 +15,10 @@ interface LineInput {
   coverage: "covered" | "excluded";
   copayPercent: number;
   requiresAuthorization: boolean;
+  /** Omitted by older callers: treated as fee-for-service. */
+  paymentMethod?: "fee_for_service" | "capitation";
+  /** The payer's code for the service. */
+  code?: string | null;
 }
 
 // PUT /api/price-lists/[id]/items — bulk save tariff lines.
@@ -50,6 +54,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       }
       if (!["covered", "excluded"].includes(l.coverage)) {
         return NextResponse.json({ error: "Invalid coverage" }, { status: 400 });
+      }
+      if (l.paymentMethod !== undefined && !["fee_for_service", "capitation"].includes(l.paymentMethod)) {
+        return NextResponse.json({ error: "Invalid payment method" }, { status: 400 });
+      }
+      if (l.code != null && (typeof l.code !== "string" || l.code.length > 50)) {
+        return NextResponse.json({ error: "Service codes can be up to 50 characters" }, { status: 400 });
       }
       if (!Number.isInteger(l.copayPercent) || l.copayPercent < 0 || l.copayPercent > 100) {
         return NextResponse.json({ error: "Co-pay must be between 0 and 100%" }, { status: 400 });
@@ -105,6 +115,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             coverage: l.coverage,
             copayPercent: l.copayPercent,
             requiresAuthorization: l.requiresAuthorization === true,
+            code: l.code?.trim() || null,
+            paymentMethod: l.paymentMethod ?? "fee_for_service",
           })))
           .onConflictDoUpdate({
             target: [priceListItems.priceListId, priceListItems.itemType, priceListItems.itemId],
@@ -113,6 +125,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
               coverage: sql`excluded.coverage`,
               copayPercent: sql`excluded.copay_percent`,
               requiresAuthorization: sql`excluded.requires_authorization`,
+              code: sql`excluded.code`,
+              paymentMethod: sql`excluded.payment_method`,
               updatedAt: new Date(),
             },
           });

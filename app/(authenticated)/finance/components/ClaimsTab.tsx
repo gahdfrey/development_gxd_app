@@ -13,6 +13,8 @@ import {
   PrinterIcon,
   XCircleIcon,
 } from "@heroicons/react/24/outline";
+import { isPublicScheme, programmeLabel } from "@/lib/insurance";
+import { claimLineDate, memberType, nhiaClaimHtml, type NhiaClaimLine } from "@/lib/billing/nhiaClaimForm";
 import { naira } from "./billing";
 
 interface BatchRow {
@@ -54,7 +56,7 @@ interface ClaimIssue {
   message: string;
 }
 
-interface ClaimLine {
+interface ClaimLine extends NhiaClaimLine {
   patientId: number;
   id: number;
   patientFirstname: string | null;
@@ -78,6 +80,11 @@ interface ClaimDetail {
   id: number;
   hmoName: string | null;
   hmoEmail: string | null;
+  payerType: string | null;
+  providerCode: string | null;
+  facilityName: string | null;
+  facilityAddress: string | null;
+  facilityPhone: string | null;
   periodMonth: string;
   reference: string;
   status: "draft" | "submitted" | "closed";
@@ -370,7 +377,7 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
   const [lineForm, setLineForm] = useState({ amount: "", note: "" });
   const [lineError, setLineError] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [editLine, setEditLine] = useState<{ line: ClaimLine; policyNumber: string; authorizationCode: string; applyToPatient: boolean } | null>(null);
+  const [editLine, setEditLine] = useState<{ line: ClaimLine; policyNumber: string; authorizationCode: string; serviceCode: string; applyToPatient: boolean } | null>(null);
   const [editError, setEditError] = useState("");
 
   const counts = useMemo(() => {
@@ -394,6 +401,7 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
   }
 
   const isDraft = claim.status === "draft";
+  const isNhia = isPublicScheme(claim.payerType);
   const visible = onlyIssues ? claim.lines.filter((l) => l.issues.length > 0) : claim.lines;
   const allSelected = visible.length > 0 && visible.every((l) => selected.has(l.id));
 
@@ -456,11 +464,14 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
     const header = [
       "Claim", "HMO", "Service date", "Patient", "MRN", "Membership no.", "Diagnosis (ICD-11)", "Service",
       "Authorization code", "Tariff (NGN)", "Co-pay (NGN)", "Claim amount (NGN)", "Status", "Paid (NGN)", "HMO note",
+      ...(isNhia
+        ? ["Provider number", "NHIA code", "Quantity", "Sex", "Date of birth", "NIN", "Programme", "Member type", "Registered hospital", "Admitted", "Discharged", "Doctor"]
+        : []),
     ];
     const lines = claim.lines.map((l) => [
       claim.reference,
       claim.hmoName,
-      lagosDate(l.serviceDate),
+      claimLineDate(l),
       `${l.patientFirstname ?? ""} ${l.patientLastname ?? ""}`.trim(),
       l.patientMrn,
       l.policyNumber,
@@ -473,6 +484,22 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
       LINE_STATUS[l.status].label,
       l.paidAmount,
       l.statusNote,
+      ...(isNhia
+        ? [
+            claim.providerCode,
+            l.serviceCode,
+            l.quantity,
+            l.patientGender,
+            l.patientDob,
+            l.patientNin,
+            programmeLabel(l.programme),
+            memberType(l.relationship),
+            l.registeredHere ? claim.facilityName : l.primaryProvider,
+            l.admittedAt && lagosDate(l.admittedAt),
+            l.dischargedAt && lagosDate(l.dischargedAt),
+            l.doctorName,
+          ]
+        : []),
     ].map(csvCell).join(","));
     const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -487,7 +514,7 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
     const rows = claim.lines
       .map(
         (l, i) => `<tr>
-          <td>${i + 1}</td><td>${lagosDate(l.serviceDate)}</td>
+          <td>${i + 1}</td><td>${claimLineDate(l)}</td>
           <td>${escapeHtml(`${l.patientFirstname ?? ""} ${l.patientLastname ?? ""}`.trim())}<br/><small>${escapeHtml(l.patientMrn ?? "")}</small></td>
           <td>${escapeHtml(l.policyNumber ?? "")}</td>
           <td>${escapeHtml(l.diagnosis ?? "")}</td>
@@ -497,7 +524,7 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
         </tr>`,
       )
       .join("");
-    const html = `<!doctype html><html><head><title>${escapeHtml(claim.reference)}</title>
+    const html = isNhia ? nhiaClaimHtml(claim, monthLabel(claim.periodMonth)) : `<!doctype html><html><head><title>${escapeHtml(claim.reference)}</title>
       <style>
         body{font-family:system-ui,sans-serif;font-size:12px;color:#111;margin:24px}
         h1{font-size:18px;margin:0 0 4px} p{margin:2px 0}
@@ -712,7 +739,7 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
                       />
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap align-top">
-                      {new Date(l.serviceDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}
+                      {new Date(claimLineDate(l)).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}
                     </td>
                     <td className="px-4 py-3 text-sm whitespace-nowrap align-top">
                       <span className="font-medium text-gray-900">{l.patientFirstname} {l.patientLastname}</span>
@@ -720,6 +747,7 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
                     </td>
                     <td className="px-4 py-3 text-sm align-top">
                       <span className="text-gray-900">{l.description}</span>
+                      {l.serviceCode && <span className="ml-1.5 text-xs text-gray-500">{l.serviceCode}</span>}
                       <span className="block text-xs text-gray-500">{l.diagnosis ?? "No diagnosis"}</span>
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-700 whitespace-nowrap align-top">{l.authorizationCode ?? "—"}</td>
@@ -749,7 +777,7 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
                           <button
                             onClick={() => {
                               setEditError("");
-                              setEditLine({ line: l, policyNumber: l.policyNumber ?? "", authorizationCode: l.authorizationCode ?? "", applyToPatient: true });
+                              setEditLine({ line: l, policyNumber: l.policyNumber ?? "", authorizationCode: l.authorizationCode ?? "", serviceCode: l.serviceCode ?? "", applyToPatient: true });
                             }}
                             className="text-xs font-semibold text-blue-600 hover:text-blue-800"
                           >
@@ -916,6 +944,15 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
                 className={inputClass}
               />
             </label>
+            <label className="block text-sm font-medium text-gray-700">
+              {isNhia ? "NHIA service code" : "HMO service code"}
+              <input
+                type="text"
+                value={editLine.serviceCode}
+                onChange={(e) => setEditLine({ ...editLine, serviceCode: e.target.value })}
+                className={inputClass}
+              />
+            </label>
             <p className="text-xs text-gray-500">
               Changes apply to this claim only. To correct the patient&apos;s cover for future bills, update it on the patient record.
             </p>
@@ -933,6 +970,7 @@ function ClaimDetailView({ batchId, onBack }: { batchId: number; onBack: () => v
                       chargeId: editLine.line.id,
                       policyNumber: editLine.policyNumber,
                       authorizationCode: editLine.authorizationCode,
+                      serviceCode: editLine.serviceCode,
                       applyToPatient: editLine.applyToPatient,
                     },
                     "Line updated",

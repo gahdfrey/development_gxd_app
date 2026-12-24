@@ -1,5 +1,6 @@
 "use client";
 
+import { insuranceTypeLabel, isInsured } from "@/lib/insurance";
 import { useState, useCallback, useMemo } from "react";
 import useSWR from "swr";
 import Modal from "@/app/components/ui/Modal";
@@ -82,14 +83,6 @@ const formatAge = (dob: string): string => {
   if (years >= 1) return `${years} ${years === 1 ? "year" : "years"}`;
   if (months >= 1) return `${months} ${months === 1 ? "month" : "months"}`;
   return `${days} ${days === 1 ? "day" : "days"}`;
-};
-
-const formatInsuranceLabel = (patient: PrefilledPatient): string => {
-  const type = patient.insuranceType ?? "";
-  if (type === "hmo") return "HMO";
-  if (type === "corporate") return "Corporate";
-  if (type === "private") return "Private";
-  return type ? type.charAt(0).toUpperCase() + type.slice(1) : "—";
 };
 
 const newRow = (): RequestRow => ({
@@ -288,7 +281,7 @@ export default function RaiseRequestModal({
 
   const selectedCount = rows.filter((r) => r.testOption).length;
   const hasAnyTest = selectedCount > 0;
-  const isHmo = prefilledPatient?.insuranceType === "hmo";
+  const isHmo = isInsured(prefilledPatient?.insuranceType);
 
   // ---------------------------------------------------------------------------
   // Render
@@ -342,7 +335,7 @@ export default function RaiseRequestModal({
               </div>
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-blue-200 ring-1 ring-white/10">
                 <ShieldCheckIcon className="h-3.5 w-3.5" />
-                {formatInsuranceLabel(prefilledPatient)}
+                {insuranceTypeLabel(prefilledPatient.insuranceType)}
               </span>
             </div>
 

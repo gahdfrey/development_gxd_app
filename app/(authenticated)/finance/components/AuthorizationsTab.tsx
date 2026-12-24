@@ -1,12 +1,13 @@
 "use client";
 
+import { isInsured } from "@/lib/insurance";
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
 import Modal from "@/app/components/ui/Modal";
 import { useToast } from "@/app/contexts/ToastContext";
 import { ArrowDownTrayIcon, ClockIcon, PhoneIcon, PlusIcon } from "@heroicons/react/24/outline";
-import { naira, AUTH_SLA_MINUTES, todayInLagos } from "./billing";
+import { codeDeadline, naira, AUTH_SLA_MINUTES, todayInLagos } from "./billing";
 
 interface AuthItem {
   id: number;
@@ -43,6 +44,8 @@ interface AuthRow {
   requestedByFirstname: string | null;
   requestedByLastname: string | null;
   sla: { minutes: number; breached: boolean } | null;
+  /** Emergencies: when the 48-hour limit for getting the code ends. */
+  codeDueAt: string | null;
   items: AuthItem[];
 }
 
@@ -186,6 +189,21 @@ export default function AuthorizationsTab() {
     }
   };
 
+  const markEmergency = async (row: AuthRow) => {
+    try {
+      const res = await fetch(`/api/hmo-authorizations/${row.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "emergency", isEmergency: !row.isEmergency }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error);
+      showToast(row.isEmergency ? "No longer marked as an emergency" : "Marked as an emergency", "success");
+      mutate();
+    } catch (err) {
+      showToast((err instanceof Error && err.message) || "Failed to save", "error");
+    }
+  };
+
   const exportCsv = () => {
     const header = [
       "Authorization ID", "Patient", "MRN", "Membership no.", "HMO", "Services", "Emergency",
@@ -323,12 +341,13 @@ export default function AuthorizationsTab() {
           {rows.map((r) => {
             const waiting = r.status === "pending" && r.sentAt ? minutesSince(r.sentAt, now) : null;
             const breached = waiting != null && waiting > AUTH_SLA_MINUTES;
+            const deadline = r.status === "pending" && r.codeDueAt ? codeDeadline(r.codeDueAt, now) : null;
             const expired = r.status === "approved" && r.validUntil != null && r.validUntil < today;
             const total = r.items.reduce((s, i) => s + (i.tariffPrice ?? 0), 0);
             return (
               <div
                 key={r.id}
-                className={`rounded-xl border bg-white p-4 ${breached ? "border-red-300" : "border-gray-200"}`}
+                className={`rounded-xl border bg-white p-4 ${breached || deadline?.overdue ? "border-red-300" : "border-gray-200"}`}
               >
                 <div className="flex flex-col lg:flex-row lg:items-start gap-4">
                   <div className="flex-1 min-w-0 space-y-1">
@@ -391,6 +410,11 @@ export default function AuthorizationsTab() {
                           : `Raised ${formatDuration(minutesSince(r.requestedAt, now))} ago — send to HMO`}
                       </div>
                     )}
+                    {deadline && (
+                      <p className={`text-sm font-semibold ${deadline.overdue ? "text-red-700" : "text-amber-700"}`}>
+                        Emergency code: {deadline.label}
+                      </p>
+                    )}
                     {total > 0 && <p className="text-xs text-gray-500">Tariff total {naira(total)}</p>}
                     <div className="flex flex-wrap gap-2">
                       {r.status === "pending" && !r.sentAt && (
@@ -414,6 +438,9 @@ export default function AuthorizationsTab() {
                               Escalate
                             </button>
                           )}
+                          <button onClick={() => markEmergency(r)} className="px-3 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                            {r.isEmergency ? "Not an emergency" : "Mark emergency"}
+                          </button>
                           <button onClick={() => openAction("cancel", r)} className="px-3 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
                             Cancel
                           </button>
@@ -641,7 +668,7 @@ function NewAuthorizationModal({ isOpen, onClose, onCreated }: { isOpen: boolean
                     >
                       <span className="font-medium text-gray-900">{p.firstname} {p.lastname}</span>
                       <span className="text-gray-500"> · {p.mrn ?? "—"}</span>
-                      {p.insuranceType !== "hmo" && <span className="text-xs text-gray-400"> · no HMO</span>}
+                      {!isInsured(p.insuranceType) && <span className="text-xs text-gray-400"> · no HMO</span>}
                     </button>
                   </li>
                 ))}

@@ -234,7 +234,7 @@ export default function PendingPaymentTab({
       <ul className="mt-1 space-y-0.5 text-xs text-teal-700">
         {hmoFullyCovered.map((r) => (
           <li key={r.key}>
-            {r.label} · HMO covers {naira(r.hmoCovers)}
+            {r.label} · {r.hmoName ?? "HMO"} covers {naira(r.hmoCovers)}
           </li>
         ))}
       </ul>
@@ -322,7 +322,7 @@ export default function PendingPaymentTab({
                 </p>
                 {row.hmoCovers > 0 && (
                   <span className="mt-1 mr-1 inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 ring-1 ring-teal-200">
-                    {row.hmoName ?? "HMO"} covers {naira(row.hmoCovers)} · your co-pay
+                    {row.hmoName ?? "HMO"} covers {naira(row.hmoCovers)} · you pay {naira(row.amount)}
                   </span>
                 )}
                 {row.coveredByPlan && (

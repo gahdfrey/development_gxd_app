@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { priceBillItems, recordHmoCharges, itemKey, type PricedItem } from "@/lib/billing/pricing";
+import { priceBillItems, recordCapitatedServices, recordHmoCharges, itemKey, type PricedItem } from "@/lib/billing/pricing";
 import { getItemAuthorizations, recordDeskAuthorizationCode } from "@/lib/billing/authorizations";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -12,6 +12,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  *     for an item the HMO had declined, which then bills the HMO again);
  *  2. the HMO's share is recorded as hmo_charges, each linked to the item's
  *     approved authorization and its code.
+ * Items already paid for by capitation are logged as capitated_services
+ * instead: no code needed, nothing claimed.
  * Returns the items as finally priced (a re-authorized item comes back
  * "covered"), so the desk knows what the patient actually paid.
  */
@@ -21,6 +23,8 @@ export async function settleHmoItems(
   priced: PricedItem[],
   options: { authorizationCode?: string | null; actorId?: number | null } = {},
 ): Promise<PricedItem[]> {
+  await recordCapitatedServices(tx, orgId, priced);
+
   let final = priced;
   let covered = priced.filter((p) => p.basis === "covered" && p.hmoAmount > 0);
 

@@ -20,6 +20,8 @@ import {
   DocumentTextIcon,
   HomeModernIcon,
   BanknotesIcon,
+  ExclamationTriangleIcon,
+  UserGroupIcon,
 } from "@heroicons/react/24/outline";
 import BillingCell from "./components/BillingCell";
 import SettleBillModal, {
@@ -31,11 +33,16 @@ import { DESK_CHANNELS, describeTenders } from "@/lib/billing/deskChannels";
 import HmoBillingTab from "./components/HmoBillingTab";
 import AuthorizationsTab from "./components/AuthorizationsTab";
 import ClaimsTab from "./components/ClaimsTab";
+import CapitationTab from "./components/CapitationTab";
 import AdmissionBillsTab from "./components/AdmissionBillsTab";
 import VaccinationBillsTab, {
   VACCINATION_BILLS_KEY,
 } from "./components/VaccinationBillsTab";
-import type { BillingSummary, SettleTarget } from "./components/billing";
+import {
+  emergencyCodeSummary,
+  type BillingSummary,
+  type SettleTarget,
+} from "./components/billing";
 
 interface PrescriptionRow {
   id: number;
@@ -91,6 +98,7 @@ const TABS = [
   { key: "shifts", label: "Shifts", icon: BanknotesIcon },
   { key: "authorizations", label: "Authorizations", icon: ShieldCheckIcon },
   { key: "claims", label: "Claims", icon: DocumentTextIcon },
+  { key: "capitation", label: "Capitation", icon: UserGroupIcon },
   { key: "hmo", label: "HMO Billing", icon: BuildingOfficeIcon },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -259,13 +267,16 @@ export default function FinancePage() {
     (p) => p.status === "pending",
   ).length;
   // Same SWR key as the Authorizations tab's default view, so it's shared.
-  const { data: pendingAuths } = useSWR<unknown[]>(
+  const { data: pendingAuths } = useSWR<
+    { codeDueAt: string | null }[]
+  >(
     "/api/hmo-authorizations?status=pending",
     fetcher,
     {
       refreshInterval: 60_000,
     },
   );
+  const emergencyCodes = emergencyCodeSummary(pendingAuths ?? []);
   // Same key as the tab's default (unpaid) view, so it's one request.
   const { data: vaccinationBills, mutate: mutateVaccinationBills } = useSWR<{
     unpaidCourses: number;
@@ -279,6 +290,7 @@ export default function FinancePage() {
     shifts: 0,
     authorizations: pendingAuths?.length ?? 0,
     claims: 0,
+    capitation: 0,
     hmo: 0,
   };
 
@@ -302,6 +314,27 @@ export default function FinancePage() {
       </div>
 
       <MyShiftCard onChanged={() => mutatePayments()} />
+
+      {emergencyCodes && (
+        <div
+          className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-3 text-sm ${
+            emergencyCodes.overdue
+              ? "border-red-200 bg-red-50 text-red-800"
+              : "border-amber-200 bg-amber-50 text-amber-800"
+          }`}
+        >
+          <ExclamationTriangleIcon className="h-5 w-5 shrink-0" />
+          <span>{emergencyCodes.text}</span>
+          {activeTab !== "authorizations" && (
+            <button
+              onClick={() => setActiveTab("authorizations")}
+              className="font-semibold underline"
+            >
+              View
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="border-b border-gray-200">
@@ -676,6 +709,7 @@ export default function FinancePage() {
       {activeTab === "shifts" && <ShiftsTab />}
       {activeTab === "authorizations" && <AuthorizationsTab />}
       {activeTab === "claims" && <ClaimsTab />}
+      {activeTab === "capitation" && <CapitationTab />}
       {activeTab === "hmo" && <HmoBillingTab />}
 
       <SettleBillModal

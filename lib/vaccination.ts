@@ -263,8 +263,8 @@ export async function getPatientVaccinations(orgId: number, patientId: number): 
       notes: d.notes,
       chargeId: charge ? d.chargeId : null,
       amount: charge ? (priced.get(itemKey("charge", charge.id))?.patientAmount ?? charge.unitPrice * charge.quantity) : null,
-      hmoAmount: charge ? (priced.get(itemKey("charge", charge.id))?.hmoAmount ?? 0) : 0,
-      hmoName: charge && priced.get(itemKey("charge", charge.id))?.basis === "covered" ? (priced.get(itemKey("charge", charge.id))?.hmoName ?? null) : null,
+      hmoAmount: charge ? (priced.get(itemKey("charge", charge.id))?.payerCovers ?? 0) : 0,
+      hmoName: charge && (priced.get(itemKey("charge", charge.id))?.payerCovers ?? 0) > 0 ? (priced.get(itemKey("charge", charge.id))?.hmoName ?? null) : null,
       pricingBasis: charge ? (priced.get(itemKey("charge", charge.id))?.basis ?? null) : null,
       paymentStatus: charge?.paymentStatus ?? null,
     });
@@ -285,7 +285,7 @@ export interface CourseBilling {
   outstanding: number;
   /** Patient's share written off. */
   waived: number;
-  /** What the HMO pays across the course. */
+  /** What the payer covers across the course (claimed or by capitation). */
   hmoAmount: number;
   hmoName: string | null;
 }
@@ -310,8 +310,8 @@ export async function priceCourses(orgId: number, courseIds: number[]): Promise<
     b.total += p?.patientAmount ?? 0;
     if (r.paymentStatus === "not_paid") b.outstanding += p?.patientAmount ?? 0;
     if (r.paymentStatus === "waived") b.waived += p?.patientAmount ?? 0;
-    if (p?.basis === "covered") {
-      b.hmoAmount += p.hmoAmount;
+    if (p && p.payerCovers > 0) {
+      b.hmoAmount += p.payerCovers;
       b.hmoName = p.hmoName;
     }
     result.set(r.courseId, b);

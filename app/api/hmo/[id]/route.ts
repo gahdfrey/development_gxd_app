@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { hmos, patientCoverages } from "@/lib/db/schema";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { hmos, patientCoverages, patients } from "@/lib/db/schema";
+import { eq, and, inArray, isNull, sql } from "drizzle-orm";
+import { insuranceTypeForPayer } from "@/lib/insurance";
 import { requireAuth, requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { getPgErrorCode } from "@/lib/db/pg-error";
@@ -52,6 +53,12 @@ export async function PUT(request: NextRequest, { params }: Params) {
       .returning();
 
     if (!updatedHMO) return NextResponse.json({ error: "HMO not found" }, { status: 404 });
+
+    // patients.insuranceType ("hmo" / "nhia") follows the payer's type.
+    await db
+      .update(patients)
+      .set({ insuranceType: insuranceTypeForPayer(updatedHMO.payerType) })
+      .where(and(eq(patients.organisationId, orgId), eq(patients.hmoId, id), inArray(patients.insuranceType, ["hmo", "nhia"])));
 
     void logAudit({
       organisationId: orgId,

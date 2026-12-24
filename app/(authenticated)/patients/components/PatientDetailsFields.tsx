@@ -1,3 +1,5 @@
+import { isInsured, isPublicScheme } from "@/lib/insurance";
+import NhiaFields from "./NhiaFields";
 import {
   UserIcon,
   CalendarIcon,
@@ -7,7 +9,7 @@ import {
   PhoneIcon,
   EnvelopeIcon,
 } from "@heroicons/react/24/outline";
-import { UseFormRegister, FieldErrors, FieldError } from "react-hook-form";
+import { UseFormRegister, UseFormSetValue, FieldErrors, FieldError } from "react-hook-form";
 import { HMO } from "@/lib/db/schema";
 import { COUNTRY_CODES } from "@/lib/constants/countryCodes";
 import FormInput from "./form/FormInput";
@@ -19,6 +21,8 @@ interface PatientDetailsFieldsProps {
   errors: FieldErrors<PatientFormData>;
   hmos?: HMO[];
   insuranceType: string;
+  setValue: UseFormSetValue<PatientFormData>;
+  registeredHere: PatientFormData["registeredHere"];
 }
 
 export default function PatientDetailsFields({
@@ -26,6 +30,8 @@ export default function PatientDetailsFields({
   errors,
   hmos,
   insuranceType,
+  setValue,
+  registeredHere,
 }: PatientDetailsFieldsProps) {
   const genderOptions = [
     { value: "", label: "Select Gender" },
@@ -37,13 +43,16 @@ export default function PatientDetailsFields({
   const insuranceOptions = [
     { value: "", label: "Select Insurance Type" },
     { value: "private", label: "Private" },
-    { value: "hmo", label: "HMO" },
+    { value: "hmo", label: "HMO (private)" },
+    { value: "nhia", label: "NHIS / NHIA (including state schemes)" },
     { value: "corporate", label: "Corporate" },
   ];
 
+  const isNhia = insuranceType === "nhia";
+  const payers = hmos?.filter((h) => isPublicScheme(h.payerType) === isNhia);
   const hmoOptions = [
-    { value: "", label: "Select HMO" },
-    ...(hmos?.map((hmo) => ({ value: String(hmo.id), label: hmo.name })) || []),
+    { value: "", label: isNhia ? "Select NHIA HMO or state scheme" : "Select HMO" },
+    ...(payers?.map((hmo) => ({ value: String(hmo.id), label: hmo.name })) || []),
   ];
 
   return (
@@ -232,15 +241,17 @@ export default function PatientDetailsFields({
         error={errors.insuranceType}
         register={register("insuranceType", {
           required: "Please select an insurance type",
+          // The payer list differs per type.
+          onChange: () => setValue("hmoId", ""),
         })}
       />
 
       {/* HMO Selection (Conditional) */}
-      {insuranceType === "hmo" && (
+      {isInsured(insuranceType) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
           <FormSelect
             id="hmoId"
-            label="Select HMO"
+            label={isNhia ? "NHIA HMO / State Scheme" : "Select HMO"}
             icon={<ShieldCheckIcon className="h-4 w-4" />}
             options={hmoOptions}
             error={errors.hmoId}
@@ -249,14 +260,23 @@ export default function PatientDetailsFields({
 
           <FormInput
             id="policyNumber"
-            label="Policy Number"
+            label={isNhia ? "NHIS / NHIA Number" : "Policy Number"}
             icon={<IdentificationIcon className="h-4 w-4" />}
-            placeholder="Enter policy number"
+            placeholder={isNhia ? "As shown on the NHIA card" : "Enter policy number"}
             error={errors.policyNumber}
             register={register("policyNumber")}
           />
         </div>
       )}
+
+      {isNhia && payers?.length === 0 && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          No NHIA payer is set up yet. Add one under Setup → HMO with the payer type &ldquo;NHIA&rdquo; or &ldquo;State
+          scheme&rdquo;.
+        </p>
+      )}
+
+      {isNhia && <NhiaFields register={register} setValue={setValue} errors={errors} registeredHere={registeredHere} />}
     </>
   );
 }

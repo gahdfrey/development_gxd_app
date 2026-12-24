@@ -18,6 +18,21 @@ export default function BillingCell({
     return <span className="font-medium text-gray-900">{naira(basePrice)}</span>;
   }
 
+  if (billing.basis === "capitated") {
+    return (
+      <div className="leading-tight">
+        <span className="font-medium text-gray-900">Collect {naira(billing.patientAmount)}</span>
+        <span className="block text-xs text-teal-700">
+          {billing.hmoName ?? "NHIS"} covers {naira(billing.payerCovers)}
+        </span>
+        <span className="block text-[11px] text-gray-500">Capitation — no claim</span>
+        {billing.eligibilityStale && (
+          <span className="block text-[11px] font-medium text-amber-700">Eligibility not verified</span>
+        )}
+      </div>
+    );
+  }
+
   if (billing.basis === "covered") {
     return (
       <div className="leading-tight">
@@ -25,6 +40,9 @@ export default function BillingCell({
         <span className="block text-xs text-teal-700">
           {billing.hmoName ?? "HMO"} covers {naira(billing.hmoAmount)}
         </span>
+        {billing.registeredElsewhere && (
+          <span className="block text-[11px] text-gray-500">Registered at another hospital</span>
+        )}
         {billing.authorization?.status === "approved" ? (
           <span className="block text-[11px] font-medium text-green-700">Auth {billing.authorization.code}</span>
         ) : billing.authorization?.status === "pending" ? (

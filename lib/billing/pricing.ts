@@ -7,6 +7,7 @@ import {
   priceLists,
   priceListItems,
   hmoCharges,
+  capitatedServices,
   hmoAuthorizations,
   hmoAuthorizationItems,
   patientCharges,
@@ -34,13 +35,19 @@ export interface BillItemRef {
  *  - "self_pay"   patient has no active, in-date HMO coverage (or no active
  *                 price list for their HMO)
  *  - "covered"    on the HMO's price list and covered — HMO pays, minus co-pay
+ *  - "capitated"  covered, and already paid for by the payer's capitation
+ *                 because the enrollee is registered at this hospital —
+ *                 patient pays any co-pay, nothing is claimed
  *  - "excluded"   on the HMO's price list but explicitly not covered
  *  - "not_listed" HMO patient, but the service isn't on the HMO's tariff
  *  - "auth_declined" on the tariff, but the HMO declined the item's
  *                 pre-authorization (its latest non-cancelled authorization)
+ * A capitation service for an enrollee registered at another hospital is
+ * "covered" (claimed per service) but always needs an authorization: a
+ * referral or emergency code.
  * In the last three cases the patient pays the self-pay (base) price.
  */
-export type PricingBasis = "self_pay" | "covered" | "excluded" | "not_listed" | "auth_declined";
+export type PricingBasis = "self_pay" | "covered" | "capitated" | "excluded" | "not_listed" | "auth_declined";
 
 export interface PricedItem extends BillItemRef {
   patientId: number;
@@ -56,7 +63,10 @@ export interface PricedItem extends BillItemRef {
   /** VAT treatment of the catalog item and the VAT contained in `price`. */
   taxCode: string;
   vatAmount: number;
+  /** What will be claimed from the payer. */
   hmoAmount: number;
+  /** What the payer takes care of, claimed or through capitation — show this. */
+  payerCovers: number;
   patientAmount: number;
   basis: PricingBasis;
   hmoId: number | null;
@@ -67,6 +77,11 @@ export interface PricedItem extends BillItemRef {
   policyNumber: string | null;
   copayPercent: number;
   requiresAuthorization: boolean;
+  /** The payer's code for the service, when its price list has one. */
+  serviceCode: string | null;
+  /** A capitation service for an enrollee registered at another hospital:
+   * needs a referral or emergency code. */
+  registeredElsewhere: boolean;
   /** HMO patients only: no recent "eligible" check within the org's window. */
   eligibilityStale: boolean;
   lastEligibility: { checkedAt: Date; result: string } | null;
@@ -272,6 +287,7 @@ export async function priceBillItems(
       taxCode: row.taxCode ?? "zero_rated",
       vatAmount: 0,
       hmoAmount: 0,
+      payerCovers: 0,
       patientAmount: row.basePrice ?? 0,
       basis: "self_pay",
       hmoId: coverage?.hmoId ?? null,
@@ -281,6 +297,8 @@ export async function priceBillItems(
       policyNumber: coverage?.membershipNumber ?? null,
       copayPercent: 0,
       requiresAuthorization: false,
+      serviceCode: tariff?.code ?? null,
+      registeredElsewhere: false,
       eligibilityStale: coverage?.eligibilityStale ?? false,
       lastEligibility: coverage?.lastEligibility ?? null,
     };
@@ -288,29 +306,51 @@ export async function priceBillItems(
     if (listId == null) return base;
     if (!tariff) return { ...base, basis: "not_listed" as const };
     if (tariff.coverage === "excluded") return { ...base, basis: "excluded" as const };
-    if (declined.has(itemKey(itemType, row.id))) {
-      return {
-        ...base,
-        basis: "auth_declined" as const,
-        tariffPrice: tariff.price * row.quantity,
-        requiresAuthorization: tariff.requiresAuthorization,
-      };
-    }
 
     // Tariffs are per unit (per test, per day, per service); bill lines can
     // carry a quantity (e.g. 3 × dressing).
     const tariffTotal = tariff.price * row.quantity;
-    const copay = Math.min(100, Math.max(0, tariff.copayPercent));
+    const exempt = coverage!.copayExempt && row.catalogType === "product";
+    const copay = exempt ? 0 : Math.min(100, Math.max(0, tariff.copayPercent));
     const patientAmount = Math.round((tariffTotal * copay) / 100);
+    const payerCovers = tariffTotal - patientAmount;
+
+    // Checked before declined authorizations: capitated care needs no code.
+    const capitation = tariff.paymentMethod === "capitation";
+    if (capitation && coverage!.registeredHere) {
+      return {
+        ...base,
+        price: tariffTotal,
+        tariffPrice: tariffTotal,
+        payerCovers,
+        patientAmount,
+        basis: "capitated" as const,
+        copayPercent: copay,
+      };
+    }
+    const requiresAuthorization = tariff.requiresAuthorization || capitation;
+
+    if (declined.has(itemKey(itemType, row.id))) {
+      return {
+        ...base,
+        basis: "auth_declined" as const,
+        tariffPrice: tariffTotal,
+        requiresAuthorization,
+        registeredElsewhere: capitation,
+      };
+    }
+
     return {
       ...base,
       price: tariffTotal,
       tariffPrice: tariffTotal,
-      hmoAmount: tariffTotal - patientAmount,
+      hmoAmount: payerCovers,
+      payerCovers,
       patientAmount,
       basis: "covered" as const,
       copayPercent: copay,
-      requiresAuthorization: tariff.requiresAuthorization,
+      requiresAuthorization,
+      registeredElsewhere: capitation,
     };
   };
 
@@ -350,6 +390,7 @@ export async function recordHmoCharges(
         itemType: p.itemType,
         itemId: p.itemId,
         description: p.description,
+        serviceCode: p.serviceCode,
         policyNumber: p.policyNumber,
         tariffPrice: p.price ?? 0,
         hmoAmount: p.hmoAmount,
@@ -363,6 +404,31 @@ export async function recordHmoCharges(
   await executor.insert(hmoCharges).values(rows).onConflictDoNothing();
 }
 
+/**
+ * Records settled items that capitation already pays for (capitated_services),
+ * so the hospital can see what its registered enrollees use. Never claimed.
+ */
+export async function recordCapitatedServices(executor: Executor, orgId: number, priced: PricedItem[]): Promise<void> {
+  const rows = priced
+    .filter((p) => p.basis === "capitated" && p.hmoId != null && p.priceListId != null)
+    .map((p) => ({
+      organisationId: orgId,
+      patientId: p.patientId,
+      hmoId: p.hmoId as number,
+      priceListId: p.priceListId as number,
+      coverageId: p.coverageId,
+      itemType: p.itemType,
+      itemId: p.itemId,
+      description: p.description,
+      policyNumber: p.policyNumber,
+      tariffPrice: p.price ?? 0,
+      capitatedAmount: p.payerCovers,
+      patientAmount: p.patientAmount,
+    }));
+  if (rows.length === 0) return;
+  await executor.insert(capitatedServices).values(rows).onConflictDoNothing();
+}
+
 /** The client-facing slice of a PricedItem for finance/portal tables. */
 export function billingSummary(p: PricedItem | undefined) {
   if (!p) return null;
@@ -373,10 +439,12 @@ export function billingSummary(p: PricedItem | undefined) {
     taxCode: p.taxCode,
     vatAmount: p.vatAmount,
     hmoAmount: p.hmoAmount,
+    payerCovers: p.payerCovers,
     patientAmount: p.patientAmount,
     hmoName: p.hmoName,
     copayPercent: p.copayPercent,
     requiresAuthorization: p.requiresAuthorization,
+    registeredElsewhere: p.registeredElsewhere,
     coverageId: p.coverageId,
     eligibilityStale: p.basis !== "self_pay" && p.eligibilityStale,
     lastEligibility: p.lastEligibility,

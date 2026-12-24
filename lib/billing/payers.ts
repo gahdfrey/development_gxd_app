@@ -9,6 +9,7 @@ export interface PayerInput {
   phone?: unknown;
   email?: unknown;
   claimSubmissionDays?: unknown;
+  providerCode?: unknown;
 }
 
 const optionalText = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
@@ -26,6 +27,7 @@ export function validatePayer(input: PayerInput):
         phone: string | null;
         email: string | null;
         claimSubmissionDays: number | null;
+        providerCode: string | null;
       };
     } {
   const name = optionalText(input.name);
@@ -55,6 +57,7 @@ export function validatePayer(input: PayerInput):
       phone: optionalText(input.phone),
       email,
       claimSubmissionDays,
+      providerCode: optionalText(input.providerCode),
     },
   };
 }

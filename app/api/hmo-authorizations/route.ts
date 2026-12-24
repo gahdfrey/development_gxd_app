@@ -13,7 +13,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { priceBillItems, itemKey, type BillItemRef } from "@/lib/billing/pricing";
-import { AUTH_CHANNELS, authorizationSla, createAuthorization, getItemAuthorizations } from "@/lib/billing/authorizations";
+import { AUTH_CHANNELS, authorizationSla, createAuthorization, emergencyCodeDueAt, getItemAuthorizations } from "@/lib/billing/authorizations";
 
 const STATUSES = ["pending", "approved", "denied", "cancelled"] as const;
 
@@ -95,13 +95,16 @@ export async function GET(request: NextRequest) {
     const result = rows.map((r) => ({
       ...r,
       sla: authorizationSla(r),
+      codeDueAt: emergencyCodeDueAt(r),
       items: items.filter((i) => i.authorizationId === r.id),
     }));
-    // Worklist order: pending first — unsent ones (nothing has started the
-    // clock) then the longest-waiting sent ones; everything else newest first.
+    // Worklist order: pending first — emergencies by when their code is due,
+    // then unsent ones (nothing has started the clock), then the
+    // longest-waiting sent ones; everything else newest first.
     result.sort((a, b) => {
-      const rank = (x: typeof a) => (x.status === "pending" ? (x.sentAt ? 1 : 0) : 2);
+      const rank = (x: typeof a) => (x.status !== "pending" ? 3 : x.codeDueAt ? 0 : x.sentAt ? 2 : 1);
       if (rank(a) !== rank(b)) return rank(a) - rank(b);
+      if (a.status === "pending" && a.codeDueAt && b.codeDueAt) return a.codeDueAt.getTime() - b.codeDueAt.getTime();
       if (a.status === "pending" && a.sentAt && b.sentAt) {
         return new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime();
       }

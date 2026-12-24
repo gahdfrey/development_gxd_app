@@ -15,7 +15,7 @@ import {
 import FormSection from "./form/FormSection";
 import PatientDetailsFields from "./PatientDetailsFields";
 import NextOfKinFields from "./NextOfKinFields";
-import type { PatientFormData } from "./patientForm";
+import { EMPTY_NHIA_FIELDS, insuranceFieldErrors, toPatientPayload, type PatientFormData } from "./patientForm";
 
 interface Patient {
   id: number;
@@ -38,6 +38,14 @@ interface Patient {
   nextOfKinAddress?: string | null;
   nextOfKinPhone?: string | null;
   nextOfKinEmail?: string | null;
+}
+
+interface ActiveCoverage {
+  status: string;
+  programme: string | null;
+  registeredHere: boolean;
+  primaryProvider: string | null;
+  copayExempt: boolean;
 }
 
 interface EditPatientModalProps {
@@ -63,6 +71,11 @@ export default function EditPatientModal({
     isLoading,
     error,
   } = useSWR<Patient>(patientId ? `/api/patients/${patientId}` : null, fetcher);
+  // The NHIA details live on the patient's active coverage.
+  const { data: coverageData, error: coverageError } = useSWR<{ coverages: ActiveCoverage[] }>(
+    patientId ? `/api/patients/${patientId}/coverages` : null,
+    fetcher,
+  );
 
   const {
     register,
@@ -71,6 +84,7 @@ export default function EditPatientModal({
     reset,
     watch,
     setError,
+    setValue,
   } = useForm<PatientFormData>({
     defaultValues: {
       firstname: "",
@@ -85,6 +99,7 @@ export default function EditPatientModal({
       insuranceType: "",
       hmoId: "",
       policyNumber: "",
+      ...EMPTY_NHIA_FIELDS,
       nextOfKinFirstname: "",
       nextOfKinLastname: "",
       nextOfKinRelationship: "",
@@ -96,9 +111,12 @@ export default function EditPatientModal({
   });
 
   const insuranceType = watch("insuranceType");
+  const registeredHere = watch("registeredHere");
 
   useEffect(() => {
-    if (patient) {
+    // Wait for everything the form shows, so nothing saves over it with blanks.
+    if (patient && hmos && coverageData) {
+      const active = coverageData.coverages.find((c) => c.status === "active");
       reset({
         firstname: patient.firstname,
         lastname: patient.lastname,
@@ -112,6 +130,14 @@ export default function EditPatientModal({
         insuranceType: patient.insuranceType,
         hmoId: patient.hmoId ? patient.hmoId.toString() : "",
         policyNumber: patient.policyNumber || "",
+        ...EMPTY_NHIA_FIELDS,
+        ...(active && patient.insuranceType === "nhia" && {
+          programme: active.programme ?? "",
+          // No programme yet means these were never recorded: ask, don't assume.
+          registeredHere: active.programme ? (active.registeredHere ? "yes" as const : "no" as const) : "",
+          primaryProvider: active.primaryProvider ?? "",
+          copayExempt: active.copayExempt,
+        }),
         nextOfKinFirstname: patient.nextOfKinFirstname || "",
         nextOfKinLastname: patient.nextOfKinLastname || "",
         nextOfKinRelationship: patient.nextOfKinRelationship || "",
@@ -120,7 +146,7 @@ export default function EditPatientModal({
         nextOfKinEmail: patient.nextOfKinEmail || "",
       });
     }
-  }, [patient, reset]);
+  }, [patient, hmos, coverageData, reset]);
 
   const onSubmit = async (data: PatientFormData) => {
     if (!patient) return;
@@ -128,19 +154,11 @@ export default function EditPatientModal({
     setIsSubmitting(true);
     setErrorMessage("");
 
-    if (data.insuranceType === "hmo") {
-      if (!data.hmoId || data.hmoId === "") {
-        setError("hmoId", { message: "Please select an HMO" });
-        setIsSubmitting(false);
-        return;
-      }
-      if (!data.policyNumber || data.policyNumber.trim() === "") {
-        setError("policyNumber", {
-          message: "Policy number is required for HMO insurance",
-        });
-        setIsSubmitting(false);
-        return;
-      }
+    const missing = insuranceFieldErrors(data);
+    if (missing) {
+      setError(missing.field, { message: missing.message });
+      setIsSubmitting(false);
+      return;
     }
 
     try {
@@ -149,7 +167,7 @@ export default function EditPatientModal({
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify(toPatientPayload(data)),
       });
 
       if (!response.ok) {
@@ -185,7 +203,7 @@ export default function EditPatientModal({
 
   if (!isOpen || !patientId) return null;
 
-  if (isLoading) {
+  if (isLoading || (!error && !coverageError && (!hmos || !coverageData))) {
     return (
       <div
         className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in"
@@ -198,7 +216,7 @@ export default function EditPatientModal({
     );
   }
 
-  if (error || !patient) {
+  if (error || coverageError || !patient) {
     return (
       <div
         className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in"
@@ -274,6 +292,8 @@ export default function EditPatientModal({
                 errors={errors}
                 hmos={hmos}
                 insuranceType={insuranceType}
+                setValue={setValue}
+                registeredHere={registeredHere}
               />
             </FormSection>
 
