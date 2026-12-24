@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- result images are uploaded files served from
    blob storage with unknown sizes, which next/image can't optimise. */
 
+import { insuranceDescription } from "@/lib/insurance";
 import { use, useMemo, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -780,10 +781,7 @@ export default function PatientHistoryPage({
   const fullName = `${patient.firstname} ${patient.lastname}`;
   const hasNok = patient.nextOfKinFirstname || patient.nextOfKinLastname;
 
-  const insuranceLabel =
-    patient.insuranceType === "hmo"
-      ? `HMO${patient.hmoName ? ` — ${patient.hmoName}` : ""}`
-      : capitalise(patient.insuranceType);
+  const insuranceLabel = insuranceDescription(patient.insuranceType, patient.hmoName);
 
   const tabs: { key: TabKey; label: string; count: number }[] = [
     { key: "visits", label: "Visits", count: timeline.length },

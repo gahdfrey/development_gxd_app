@@ -169,7 +169,7 @@ export default function AdmissionBillPanel({
     const rows = lines
       .map(
         (l) => `<tr><td>${fmt(l.date)}</td><td>${escapeHtml(l.description)}${l.quantity > 1 ? ` × ${l.quantity}` : ""}</td>
-          <td class="n">${(l.priced?.price ?? 0).toLocaleString()}</td><td class="n">${(l.priced?.hmoAmount ?? 0).toLocaleString()}</td>
+          <td class="n">${(l.priced?.price ?? 0).toLocaleString()}</td><td class="n">${(l.priced?.payerCovers ?? 0).toLocaleString()}</td>
           <td class="n">${(l.priced?.patientAmount ?? 0).toLocaleString()}</td><td>${STATUS[l.paymentStatus].label}</td></tr>`,
       )
       .join("");
@@ -180,7 +180,7 @@ export default function AdmissionBillPanel({
       <h2>Inpatient bill</h2>
       <p><b>${escapeHtml(`${a.patientFirstname} ${a.patientLastname}`)}</b> · ${escapeHtml(a.patientMrn ?? "")}<br/>
       Admitted ${a.admittedAt ? new Date(a.admittedAt).toLocaleString("en-GB") : "—"}${a.dischargedAt ? ` · Discharged ${new Date(a.dischargedAt).toLocaleString("en-GB")}` : ""}</p>
-      <table><thead><tr><th>Date</th><th>Item</th><th class="n">Amount (NGN)</th><th class="n">HMO (NGN)</th><th class="n">Patient (NGN)</th><th>Status</th></tr></thead>
+      <table><thead><tr><th>Date</th><th>Item</th><th class="n">Amount (NGN)</th><th class="n">HMO / NHIS (NGN)</th><th class="n">Patient (NGN)</th><th>Status</th></tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr><td colspan="2">Totals</td><td class="n">${totals.gross.toLocaleString()}</td><td class="n">${totals.hmo.toLocaleString()}</td><td class="n">${totals.patient.toLocaleString()}</td><td></td></tr>
       <tr><td colspan="4">Paid by patient</td><td class="n">${totals.paid.toLocaleString()}</td><td></td></tr>
@@ -203,7 +203,7 @@ export default function AdmissionBillPanel({
     <div className="space-y-3">
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {card("Total bill", totals.gross)}
-        {card("HMO covers", totals.hmo, "text-teal-700")}
+        {card("HMO / NHIS covers", totals.hmo, "text-teal-700")}
         {card("Patient's share", totals.patient)}
         {card("Paid", totals.paid, "text-green-700")}
         {card("Outstanding", totals.outstanding, totals.outstanding > 0 ? "text-red-700" : "text-gray-900")}
@@ -353,7 +353,7 @@ export default function AdmissionBillPanel({
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
             Take <strong>{naira(totals.outstanding)}</strong> from {bill.admission.patientFirstname}&apos;s wallet (balance {naira(bill.walletBalance)}) to settle {totals.openLines} open line(s)?
-            The HMO&apos;s share is recorded for claiming.
+            The HMO&apos;s share is recorded for claiming, except care already paid for by capitation.
           </p>
           <div className="flex justify-end gap-3">
             <button onClick={() => setWalletConfirm(false)} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg">Cancel</button>

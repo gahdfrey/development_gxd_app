@@ -13,6 +13,7 @@ import CreatePatientModal from "./components/CreatePatientModal";
 import EditPatientModal from "./components/EditPatientModal";
 import ViewPatientModal from "./components/ViewPatientModal";
 import {PencilSquareIcon, TrashIcon, EyeIcon, PlusIcon, DocumentDuplicateIcon} from "@heroicons/react/24/outline";
+import {insuranceTypeLabel} from "@/lib/insurance";
 import {useToast} from "@/app/contexts/ToastContext";
 import PermissionDenied from "@/app/components/ui/PermissionDenied";
 import AdmissionDetailsDrawer from "../admission/components/AdmissionDetailsDrawer";
@@ -141,7 +142,7 @@ export default function PatientsPage() {
         }),
         columnHelper.accessor("insuranceType", {
             header: "Insurance",
-            cell: (info) => info.getValue()
+            cell: (info) => insuranceTypeLabel(info.getValue())
         }),
         columnHelper.accessor("createdAt", {
             header: "Created At",

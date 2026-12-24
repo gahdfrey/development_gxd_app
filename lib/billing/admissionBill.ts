@@ -238,7 +238,7 @@ export async function getAdmissionBill(executor: Executor, orgId: number, admiss
   const open = (l: BillLine) => l.paymentStatus === "not_paid";
   const totals = {
     gross: sum((l) => l.priced?.price ?? 0),
-    hmo: sum((l) => (l.paymentStatus !== "waived" ? l.priced?.hmoAmount ?? 0 : 0)),
+    hmo: sum((l) => (l.paymentStatus !== "waived" ? l.priced?.payerCovers ?? 0 : 0)),
     patient: sum((l) => (l.paymentStatus !== "waived" ? l.priced?.patientAmount ?? 0 : 0)),
     paid: sum((l) => (l.paymentStatus === "paid" ? l.priced?.patientAmount ?? 0 : 0)),
     waived: sum((l) => (l.paymentStatus === "waived" ? l.priced?.patientAmount ?? 0 : 0)),

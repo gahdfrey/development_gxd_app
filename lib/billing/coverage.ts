@@ -8,6 +8,7 @@ import {
   type PatientCoverage,
 } from "@/lib/db/schema";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { insuranceTypeForPayer, isInsured, isPublicScheme, NHIA_PROGRAMME_KEYS } from "@/lib/insurance";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -33,7 +34,10 @@ export type CoverageFields = Pick<
   | "relationship"
   | "principalName"
   | "principalMembershipNumber"
+  | "programme"
+  | "registeredHere"
   | "primaryProvider"
+  | "copayExempt"
   | "validFrom"
   | "validTo"
   | "status"
@@ -67,6 +71,10 @@ export function validateCoverage(input: Record<string, unknown>): { error: strin
     return { error: "For a dependant, give the principal member's name or membership number" };
   }
 
+  const programme = optionalText(input.programme);
+  if (programme && !NHIA_PROGRAMME_KEYS.includes(programme)) return { error: "Invalid NHIA programme" };
+  const registeredHere = input.registeredHere === true;
+
   return {
     value: {
       hmoId,
@@ -75,7 +83,10 @@ export function validateCoverage(input: Record<string, unknown>): { error: strin
       relationship,
       principalName: relationship === "principal" ? null : principalName,
       principalMembershipNumber: relationship === "principal" ? null : principalMembershipNumber,
-      primaryProvider: optionalText(input.primaryProvider),
+      programme,
+      registeredHere,
+      primaryProvider: registeredHere ? null : optionalText(input.primaryProvider),
+      copayExempt: input.copayExempt === true,
       validFrom,
       validTo,
       status,
@@ -94,6 +105,58 @@ export async function hmoBelongsToOrg(executor: Executor, orgId: number, hmoId: 
   return !!row;
 }
 
+/** NHIA details captured on the registration form alongside payer + number. */
+export type SchemeDetails = Pick<CoverageFields, "programme" | "registeredHere" | "primaryProvider" | "copayExempt">;
+
+/**
+ * Checks the insurance part of the patient registration / edit form. The
+ * payer must be this organisation's; the insurance type is taken from the
+ * payer (so "HMO" with an NHIA payer is stored as "nhia"). `scheme` is null
+ * when the form didn't send NHIA details, which leaves recorded ones alone.
+ */
+export async function validateRegistrationInsurance(
+  executor: Executor,
+  orgId: number,
+  input: Record<string, unknown>,
+): Promise<{ error: string } | { value: { insuranceType: string; hmoId: number | null; policyNumber: string | null; scheme: SchemeDetails | null } }> {
+  const insuranceType = String(input.insuranceType);
+  if (!isInsured(insuranceType)) return { value: { insuranceType, hmoId: null, policyNumber: null, scheme: null } };
+
+  const isNhia = insuranceType === "nhia";
+  const hmoId = Number(input.hmoId);
+  if (!Number.isInteger(hmoId) || hmoId <= 0) {
+    return { error: isNhia ? "Select the patient's NHIA HMO or state scheme" : "HMO selection is required for HMO insurance type" };
+  }
+  const policyNumber = optionalText(input.policyNumber);
+  if (!policyNumber) return { error: isNhia ? "NHIS / NHIA number is required" : "Policy number is required for HMO insurance type" };
+
+  const [payer] = await executor
+    .select({ payerType: hmos.payerType })
+    .from(hmos)
+    .where(and(eq(hmos.id, hmoId), eq(hmos.organisationId, orgId), isNull(hmos.deletedAt)))
+    .limit(1);
+  if (!payer) return { error: "Selected HMO was not found" };
+  if (isNhia && !isPublicScheme(payer.payerType)) {
+    return { error: "That payer isn't set up as NHIA or a state scheme (Setup → HMO)" };
+  }
+
+  let scheme: SchemeDetails | null = null;
+  if (isNhia && input.registeredHere !== undefined) {
+    // Asked outright: guessing would either claim care that capitation has
+    // already paid for, or leave claimable care unclaimed.
+    if (typeof input.registeredHere !== "boolean") return { error: "Say whether the patient is registered with this hospital under NHIS" };
+    const programme = optionalText(input.programme);
+    if (!programme || !NHIA_PROGRAMME_KEYS.includes(programme)) return { error: "Select the NHIA programme" };
+    scheme = {
+      programme,
+      registeredHere: input.registeredHere,
+      primaryProvider: input.registeredHere ? null : optionalText(input.primaryProvider),
+      copayExempt: input.copayExempt === true,
+    };
+  }
+  return { value: { insuranceType: insuranceTypeForPayer(payer.payerType), hmoId, policyNumber, scheme } };
+}
+
 /**
  * Keeps patients.insuranceType / hmoId / policyNumber in step with the
  * patient's active coverage, since many screens read the HMO through them.
@@ -102,8 +165,9 @@ export async function hmoBelongsToOrg(executor: Executor, orgId: number, hmoId: 
  */
 export async function syncPatientMirror(executor: Executor, patientId: number): Promise<void> {
   const [active] = await executor
-    .select({ hmoId: patientCoverages.hmoId, membershipNumber: patientCoverages.membershipNumber })
+    .select({ hmoId: patientCoverages.hmoId, membershipNumber: patientCoverages.membershipNumber, payerType: hmos.payerType })
     .from(patientCoverages)
+    .innerJoin(hmos, eq(patientCoverages.hmoId, hmos.id))
     .where(and(
       eq(patientCoverages.patientId, patientId),
       eq(patientCoverages.status, "active"),
@@ -115,7 +179,7 @@ export async function syncPatientMirror(executor: Executor, patientId: number): 
   if (active) {
     await executor
       .update(patients)
-      .set({ insuranceType: "hmo", hmoId: active.hmoId, policyNumber: active.membershipNumber, updatedAt: new Date() })
+      .set({ insuranceType: insuranceTypeForPayer(active.payerType), hmoId: active.hmoId, policyNumber: active.membershipNumber, updatedAt: new Date() })
       .where(eq(patients.id, patientId));
     return;
   }
@@ -125,7 +189,7 @@ export async function syncPatientMirror(executor: Executor, patientId: number): 
     .from(patients)
     .where(eq(patients.id, patientId))
     .limit(1);
-  if (patient?.insuranceType === "hmo") {
+  if (isInsured(patient?.insuranceType)) {
     await executor
       .update(patients)
       .set({ insuranceType: "private", hmoId: null, policyNumber: null, updatedAt: new Date() })
@@ -154,12 +218,13 @@ export async function endOtherActiveCoverages(executor: Executor, patientId: num
  * quick form and the full coverage panel never disagree:
  *  - HMO patient, same HMO as the active coverage → update its membership no.
  *  - HMO patient, different (or no) active coverage → end it, start a new one.
- *  - Not an HMO patient → end any active coverage.
+ *  - Not an insured patient → end any active coverage.
+ * NHIA details are written when the form sent them (scheme), else kept.
  * Call inside the same transaction as the patient insert/update.
  */
 export async function applyRegistrationInsurance(
   executor: Executor,
-  input: { orgId: number; patientId: number; actorId: number | null; insuranceType: string; hmoId: number | null; policyNumber: string | null },
+  input: { orgId: number; patientId: number; actorId: number | null; insuranceType: string; hmoId: number | null; policyNumber: string | null; scheme?: SchemeDetails | null },
 ): Promise<void> {
   const [active] = await executor
     .select()
@@ -172,12 +237,12 @@ export async function applyRegistrationInsurance(
     .orderBy(desc(patientCoverages.updatedAt))
     .limit(1);
 
-  if (input.insuranceType === "hmo" && input.hmoId != null) {
+  if (isInsured(input.insuranceType) && input.hmoId != null) {
     if (active && active.hmoId === input.hmoId) {
-      if ((active.membershipNumber ?? null) !== (input.policyNumber ?? null)) {
+      if (input.scheme || (active.membershipNumber ?? null) !== (input.policyNumber ?? null)) {
         await executor
           .update(patientCoverages)
-          .set({ membershipNumber: input.policyNumber, updatedAt: new Date() })
+          .set({ membershipNumber: input.policyNumber, ...input.scheme, updatedAt: new Date() })
           .where(eq(patientCoverages.id, active.id));
       }
     } else {
@@ -187,6 +252,7 @@ export async function applyRegistrationInsurance(
         patientId: input.patientId,
         hmoId: input.hmoId,
         membershipNumber: input.policyNumber,
+        ...input.scheme,
         validFrom: todayInLagos(),
         status: "active",
         createdBy: input.actorId,
@@ -205,6 +271,10 @@ export interface ActiveCoverage {
   hmoName: string | null;
   membershipNumber: string | null;
   planName: string | null;
+  /** This hospital is the enrollee's registered primary provider (capitation). */
+  registeredHere: boolean;
+  /** Pays no co-pay on medicines. */
+  copayExempt: boolean;
   lastEligibility: { checkedAt: Date; result: string } | null;
   /** True when there's no "eligible" check within the org's recheck window. */
   eligibilityStale: boolean;
@@ -237,6 +307,8 @@ export async function getActiveCoverages(
         hmoName: hmos.name,
         membershipNumber: patientCoverages.membershipNumber,
         planName: patientCoverages.planName,
+        registeredHere: patientCoverages.registeredHere,
+        copayExempt: patientCoverages.copayExempt,
         validFrom: patientCoverages.validFrom,
         validTo: patientCoverages.validTo,
         lastCheckedAt: sql<string | null>`${latest("checked_at")}`,
@@ -282,6 +354,8 @@ export async function getActiveCoverages(
       hmoName: r.hmoName,
       membershipNumber: r.membershipNumber,
       planName: r.planName,
+      registeredHere: r.registeredHere,
+      copayExempt: r.copayExempt,
       lastEligibility: last,
       eligibilityStale:
         last?.result === "not_eligible" || !eligibleAt || Date.now() - eligibleAt.getTime() > recheckMs,

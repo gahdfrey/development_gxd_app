@@ -327,8 +327,8 @@ export async function GET(_req: NextRequest) {
       : new Map();
     const hmoShare = (k: string) => {
       const p = priced.get(k);
-      return p?.basis === "covered"
-        ? { patientAmount: p.patientAmount as number, hmoCovers: p.hmoAmount as number, hmoName: p.hmoName as string | null }
+      return p && p.payerCovers > 0
+        ? { patientAmount: p.patientAmount as number, hmoCovers: p.payerCovers as number, hmoName: p.hmoName as string | null }
         : null;
     };
     const unpaidRequests = unpaidRequestRows.map((req) => {
@@ -362,8 +362,8 @@ export async function GET(_req: NextRequest) {
       return {
         ...c,
         amount: p ? (p.patientAmount as number) : null,
-        hmoCovers: p?.basis === "covered" ? (p.hmoAmount as number) : 0,
-        hmoName: p?.basis === "covered" ? (p.hmoName as string | null) : null,
+        hmoCovers: (p?.payerCovers as number | undefined) ?? 0,
+        hmoName: p?.payerCovers > 0 ? (p.hmoName as string | null) : null,
       };
     });
 

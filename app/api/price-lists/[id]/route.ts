@@ -87,6 +87,8 @@ export async function GET(_request: NextRequest, { params }: Params) {
         coverage: line?.coverage ?? null,
         copayPercent: line?.copayPercent ?? 0,
         requiresAuthorization: line?.requiresAuthorization ?? false,
+        code: line?.code ?? null,
+        paymentMethod: line?.paymentMethod ?? "fee_for_service",
       };
     };
 

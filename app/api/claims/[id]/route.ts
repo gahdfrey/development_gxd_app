@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { claimBatches, hmoCharges, hmos, patients, users } from "@/lib/db/schema";
+import { claimBatches, hmoCharges, hmos, organisations, patientCoverages, patients, users } from "@/lib/db/schema";
 import { and, asc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
-import { getLineDiagnoses, monthBounds, scrubCharges } from "@/lib/billing/claims";
+import { getLineContext, getLineDiagnoses, monthBounds, scrubCharges, type LineContext } from "@/lib/billing/claims";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -18,6 +18,11 @@ async function loadBatch(orgId: number, idParam: string) {
       hmoName: hmos.name,
       hmoCode: hmos.code,
       hmoEmail: hmos.email,
+      payerType: hmos.payerType,
+      providerCode: hmos.providerCode,
+      facilityName: organisations.name,
+      facilityAddress: organisations.address,
+      facilityPhone: organisations.phone,
       claimSubmissionDays: hmos.claimSubmissionDays,
       periodMonth: claimBatches.periodMonth,
       reference: claimBatches.reference,
@@ -34,9 +39,22 @@ async function loadBatch(orgId: number, idParam: string) {
     .from(claimBatches)
     .leftJoin(hmos, eq(claimBatches.hmoId, hmos.id))
     .leftJoin(users, eq(claimBatches.submittedBy, users.id))
+    .leftJoin(organisations, eq(claimBatches.organisationId, organisations.id))
     .where(and(eq(claimBatches.id, id), eq(claimBatches.organisationId, orgId)))
     .limit(1);
   return batch && batch.status !== "cancelled" ? batch : null;
+}
+
+/** The parts of a line's context the claim form prints. */
+function lineDetails(c: LineContext | undefined) {
+  return {
+    quantity: c?.quantity ?? 1,
+    chargeDate: c?.chargeDate ?? null,
+    doctorName: c?.doctorName ?? null,
+    admissionId: c?.admissionId ?? null,
+    admittedAt: c?.admittedAt ?? null,
+    dischargedAt: c?.dischargedAt ?? null,
+  };
 }
 
 // GET /api/claims/[id] — the batch, its lines and each line's pre-submission
@@ -57,6 +75,17 @@ export async function GET(_request: NextRequest, { params }: Params) {
         patientFirstname: patients.firstname,
         patientLastname: patients.lastname,
         patientMrn: patients.mrn,
+        patientGender: patients.gender,
+        patientDob: patients.dob,
+        patientPhone: patients.phone,
+        patientNin: patients.nin,
+        programme: patientCoverages.programme,
+        relationship: patientCoverages.relationship,
+        principalName: patientCoverages.principalName,
+        principalMembershipNumber: patientCoverages.principalMembershipNumber,
+        registeredHere: patientCoverages.registeredHere,
+        primaryProvider: patientCoverages.primaryProvider,
+        serviceCode: hmoCharges.serviceCode,
         policyNumber: hmoCharges.policyNumber,
         itemType: hmoCharges.itemType,
         itemId: hmoCharges.itemId,
@@ -73,12 +102,16 @@ export async function GET(_request: NextRequest, { params }: Params) {
       })
       .from(hmoCharges)
       .leftJoin(patients, eq(hmoCharges.patientId, patients.id))
+      .leftJoin(patientCoverages, eq(hmoCharges.coverageId, patientCoverages.id))
       .where(and(eq(hmoCharges.claimBatchId, batch.id), eq(hmoCharges.organisationId, orgId)))
       .orderBy(asc(hmoCharges.serviceDate), asc(patients.lastname));
 
     // Checks matter before submission (and are informative afterwards).
-    const issues = await scrubCharges(db, orgId, lines.map((l) => l.id), batch.submittedAt ?? new Date());
-    const diagnoses = await getLineDiagnoses(db, lines);
+    const [issues, diagnoses, context] = await Promise.all([
+      scrubCharges(db, orgId, lines.map((l) => l.id), batch.submittedAt ?? new Date()),
+      getLineDiagnoses(db, lines),
+      getLineContext(db, lines),
+    ]);
 
     // Newly settled charges for this HMO/month not yet in any claim — a draft
     // can pull them in.
@@ -103,7 +136,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       {
         ...batch,
         unbatchedCount,
-        lines: lines.map((l) => ({ ...l, diagnosis: diagnoses.get(l.id) ?? null, issues: issues.get(l.id) ?? [] })),
+        lines: lines.map((l) => ({ ...l, ...lineDetails(context.get(l.id)), diagnosis: diagnoses.get(l.id) ?? null, issues: issues.get(l.id) ?? [] })),
       },
       { status: 200 },
     );
@@ -117,9 +150,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
  * PATCH /api/claims/[id] — Body: { action, ... }
  *   remove_lines { chargeIds }     draft: take lines out (back to unclaimed, unbatched)
  *   add_unbatched                  draft: pull in new unclaimed charges for the HMO/month
- *   edit_line { chargeId, policyNumber?, authorizationCode?, applyToPatient? }
- *                                  draft: correct a line's membership number and/or
- *                                  authorization code. A new code is one the desk typed,
+ *   edit_line { chargeId, policyNumber?, authorizationCode?, serviceCode?, applyToPatient? }
+ *                                  draft: correct a line's membership number,
+ *                                  authorization code and/or the payer's service code. A new code is one the desk typed,
  *                                  so it drops the link to the old authorization (and
  *                                  its expiry). applyToPatient sets the membership
  *                                  number on all the patient's lines in this claim.
@@ -187,7 +220,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         const chargeId = Number(body.chargeId);
         if (!Number.isInteger(chargeId)) return NextResponse.json({ error: "Select a line" }, { status: 400 });
         const [line] = await db
-          .select({ id: hmoCharges.id, patientId: hmoCharges.patientId, policyNumber: hmoCharges.policyNumber, authorizationCode: hmoCharges.authorizationCode })
+          .select({ id: hmoCharges.id, patientId: hmoCharges.patientId, policyNumber: hmoCharges.policyNumber, authorizationCode: hmoCharges.authorizationCode, serviceCode: hmoCharges.serviceCode })
           .from(hmoCharges)
           .where(and(eq(hmoCharges.id, chargeId), eq(hmoCharges.claimBatchId, batch.id), eq(hmoCharges.organisationId, orgId)))
           .limit(1);
@@ -197,7 +230,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         const authorizationCode = body.authorizationCode !== undefined ? text(body.authorizationCode) : undefined;
         const policyChanged = policyNumber !== undefined && policyNumber !== line.policyNumber;
         const codeChanged = authorizationCode !== undefined && authorizationCode !== line.authorizationCode;
-        if (!policyChanged && !codeChanged) return NextResponse.json({ error: "Nothing changed" }, { status: 400 });
+        const serviceCode = body.serviceCode !== undefined ? text(body.serviceCode) : undefined;
+        const serviceCodeChanged = serviceCode !== undefined && serviceCode !== line.serviceCode;
+        if (!policyChanged && !codeChanged && !serviceCodeChanged) return NextResponse.json({ error: "Nothing changed" }, { status: 400 });
 
         await db.transaction(async (tx) => {
           if (codeChanged) {
@@ -205,6 +240,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
               .update(hmoCharges)
               .set({ authorizationCode, authorizationId: null, updatedAt: now })
               .where(eq(hmoCharges.id, line.id));
+          }
+          if (serviceCodeChanged) {
+            await tx.update(hmoCharges).set({ serviceCode, updatedAt: now }).where(eq(hmoCharges.id, line.id));
           }
           if (policyChanged) {
             await tx
@@ -220,6 +258,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         details = {
           chargeId: line.id,
           ...(policyChanged && { policyNumber: { from: line.policyNumber, to: policyNumber }, applyToPatient: body.applyToPatient === true }),
+          ...(serviceCodeChanged && { serviceCode: { from: line.serviceCode, to: serviceCode } }),
           ...(codeChanged && { authorizationCode: { from: line.authorizationCode, to: authorizationCode } }),
         };
         break;

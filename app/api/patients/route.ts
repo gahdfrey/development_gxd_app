@@ -5,11 +5,11 @@ import { desc, asc, or, ilike, and, gte, lte, eq, isNull, inArray, sql, count, t
 import { getOrgId } from "@/lib/org";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
-import { applyRegistrationInsurance, hmoBelongsToOrg } from "@/lib/billing/coverage";
+import { applyRegistrationInsurance, validateRegistrationInsurance } from "@/lib/billing/coverage";
 import { findMatches } from "@/lib/mpi/candidates";
 import { raiseAuthorizationsForOrders } from "@/lib/billing/authorizations";
 import { referralDiscount } from "@/lib/referrals";
-import { createPatientPortalAccount } from "@/lib/patientPortal";
+import { createPatientPortalAccount, invitePatientToPortal } from "@/lib/patientPortal";
 import { patientRegistrationBlockedReason } from "@/lib/facilityVerification";
 import { normalizeEmail } from "@/lib/utils/normalizeEmail";
 import { getPageParams, paginated } from "@/lib/pagination";
@@ -133,7 +133,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const {
       firstname, lastname, gender, dob, maidenName, email,
-      countryCode, phone, insuranceType, hmoId, policyNumber,
+      countryCode, phone, insuranceType,
       nextOfKinFirstname, nextOfKinLastname, nextOfKinRelationship,
       nextOfKinAddress, nextOfKinPhone, nextOfKinEmail,
       consentGiven, nin, allowDuplicate, referral,
@@ -152,12 +152,11 @@ export async function POST(request: Request) {
       );
     }
 
-    if (insuranceType === "hmo") {
-      if (!hmoId) return NextResponse.json({ error: "HMO selection is required for HMO insurance type" }, { status: 400 });
-      if (!policyNumber?.trim()) return NextResponse.json({ error: "Policy number is required for HMO insurance type" }, { status: 400 });
-      if (!(await hmoBelongsToOrg(db, orgId, parseInt(hmoId)))) {
-        return NextResponse.json({ error: "Selected HMO was not found" }, { status: 400 });
-      }
+    const insuranceCheck = await validateRegistrationInsurance(db, orgId, body);
+    if ("error" in insuranceCheck) return NextResponse.json({ error: insuranceCheck.error }, { status: 400 });
+    const insurance = insuranceCheck.value;
+    if (insuranceType === "nhia" && !insurance.scheme) {
+      return NextResponse.json({ error: "Say whether the patient is registered with this hospital under NHIS" }, { status: 400 });
     }
 
     if (email?.trim()) {
@@ -300,9 +299,10 @@ export async function POST(request: Request) {
         firstname, lastname, gender, dob,
         maidenName: maidenName || null,
         email: email?.trim() ? normalizeEmail(email) : null,
-        countryCode, phone, insuranceType,
-        hmoId: hmoId ? parseInt(hmoId) : null,
-        policyNumber: policyNumber || null,
+        countryCode, phone,
+        insuranceType: insurance.insuranceType,
+        hmoId: insurance.hmoId,
+        policyNumber: insurance.policyNumber,
         nextOfKinFirstname: nextOfKinFirstname || null,
         nextOfKinLastname: nextOfKinLastname || null,
         nextOfKinRelationship: nextOfKinRelationship || null,
@@ -320,15 +320,8 @@ export async function POST(request: Request) {
 
     // Opens the patient's HMO coverage (enrollee record) from the form's
     // HMO + policy number; billing reads coverage, not patients.hmoId.
-    if (insuranceType === "hmo") {
-      await applyRegistrationInsurance(db, {
-        orgId,
-        patientId: newPatient.id,
-        actorId,
-        insuranceType,
-        hmoId: parseInt(hmoId),
-        policyNumber: policyNumber?.trim() || null,
-      });
+    if (insurance.hmoId != null) {
+      await applyRegistrationInsurance(db, { orgId, patientId: newPatient.id, actorId, ...insurance });
     }
 
     // Every patient gets a wallet at registration. Non-fatal on failure —
@@ -419,7 +412,7 @@ export async function POST(request: Request) {
       action: "create",
       entityType: "patient",
       entityId: newPatient.id,
-      details: { firstname, lastname, insuranceType },
+      details: { firstname, lastname, insuranceType: insurance.insuranceType },
     });
     void logAudit({
       organisationId: orgId,
@@ -433,9 +426,10 @@ export async function POST(request: Request) {
 
     if (email?.trim()) {
       try {
-        await createPatientPortalAccount(db, {
+        const portalUserId = await createPatientPortalAccount(db, {
           orgId, patientId: newPatient.id, firstname, lastname, email: normalizeEmail(email),
         });
+        void invitePatientToPortal({ userId: portalUserId, orgId, email, firstname });
       } catch (portalErr) {
         console.warn("Could not create patient portal account:", portalErr);
       }

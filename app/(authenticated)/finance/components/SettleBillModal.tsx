@@ -43,6 +43,7 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
 
   const billing = target?.billing;
   const isHmo = billing?.basis === "covered";
+  const isCapitated = billing?.basis === "capitated";
   const collect = billing ? billing.patientAmount : target?.basePrice ?? 0;
   const authorization = billing?.authorization ?? null;
   const authExpired = authorization?.status === "approved" && !!authorization.validUntil && authorization.validUntil < todayInLagos();
@@ -68,7 +69,7 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
             <div className="flex justify-between px-4 py-2.5">
               <dt className="text-gray-500">Payer</dt>
               <dd className="font-medium text-gray-900">
-                {isHmo ? billing!.hmoName ?? "HMO" : "Self-pay"}
+                {isHmo || isCapitated ? billing!.hmoName ?? "HMO" : "Self-pay"}
               </dd>
             </div>
             {isHmo && (
@@ -83,7 +84,19 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
                 </div>
               </>
             )}
-            {billing && billing.basis !== "covered" && billing.basis !== "self_pay" && billing.basis !== "auth_declined" && (
+            {isCapitated && (
+              <>
+                <div className="flex justify-between px-4 py-2.5">
+                  <dt className="text-gray-500">Tariff</dt>
+                  <dd className="text-gray-900">{naira(billing!.price)}</dd>
+                </div>
+                <div className="flex justify-between px-4 py-2.5">
+                  <dt className="text-gray-500">Covered by capitation</dt>
+                  <dd className="text-teal-700 font-medium">{naira(billing!.payerCovers)}</dd>
+                </div>
+              </>
+            )}
+            {billing && !isCapitated && billing.basis !== "covered" && billing.basis !== "self_pay" && billing.basis !== "auth_declined" && (
               <div className="px-4 py-2.5 text-amber-700">
                 This service is {billing.basis === "excluded" ? "excluded from" : "not on"} the{" "}
                 {billing.hmoName ?? "HMO"} tariff, so the patient pays the self-pay price.
@@ -95,7 +108,20 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
             </div>
           </dl>
 
-          {isHmo && billing!.eligibilityStale && !eligibilityLogged && target.patientId != null && billing!.coverageId != null && (
+          {isCapitated && (
+            <p className="text-sm text-gray-600">
+              This patient is registered here, so {billing!.hmoName ?? "the payer"} has already paid for this through
+              capitation. No authorization code is needed and nothing is claimed.
+            </p>
+          )}
+          {isHmo && billing!.registeredElsewhere && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              This patient is registered with another hospital for primary care. {billing!.hmoName ?? "The payer"} only
+              pays for this with a referral or emergency code.
+            </div>
+          )}
+
+          {(isHmo || isCapitated) && billing!.eligibilityStale && !eligibilityLogged && target.patientId != null && billing!.coverageId != null && (
             showEligibilityForm ? (
               <EligibilityCheckForm
                 patientId={target.patientId}
@@ -228,7 +254,7 @@ export default function SettleBillModal({ target, isSubmitting, onClose, onConfi
               disabled={isSubmitting || deskBlocked}
               className="px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50"
             >
-              {isSubmitting ? "Saving..." : collect > 0 ? `Received ${naira(collect)}` : "Confirm — bill to HMO"}
+              {isSubmitting ? "Saving..." : collect > 0 ? `Received ${naira(collect)}` : isCapitated ? "Confirm — covered by capitation" : "Confirm — bill to HMO"}
             </button>
           </div>
         </div>

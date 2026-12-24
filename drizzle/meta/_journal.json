@@ -36,6 +36,20 @@
       "when": 1796960668417,
       "tag": "0004_kyb_mfa_password_reset",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798097117728,
+      "tag": "0005_nhia_capitation",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798098139334,
+      "tag": "0006_nhia_claims_capitation_payments",
+      "breakpoints": true
     }
   ]
 }

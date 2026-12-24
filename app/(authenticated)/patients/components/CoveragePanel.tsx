@@ -5,6 +5,7 @@ import useSWR, { mutate as globalMutate } from "swr";
 import { fetcher } from "@/lib/fetcher";
 import { ShieldCheckIcon, PlusIcon } from "@heroicons/react/24/outline";
 import EligibilityCheckForm from "./EligibilityCheckForm";
+import { isCopayExemptProgramme, isInsured, isPublicScheme, NHIA_PROGRAMMES, programmeLabel } from "@/lib/insurance";
 
 interface EligibilityCheckRow {
   id: number;
@@ -21,12 +22,16 @@ interface CoverageRow {
   id: number;
   hmoId: number;
   hmoName: string | null;
+  payerType: string | null;
   planName: string | null;
   membershipNumber: string | null;
   relationship: "principal" | "spouse" | "child" | "other";
   principalName: string | null;
   principalMembershipNumber: string | null;
+  programme: string | null;
+  registeredHere: boolean;
   primaryProvider: string | null;
+  copayExempt: boolean;
   validFrom: string | null;
   validTo: string | null;
   status: "active" | "suspended" | "ended";
@@ -42,6 +47,7 @@ interface CoverageResponse {
 interface HmoOption {
   id: number;
   name: string;
+  payerType: string;
 }
 
 const RELATIONSHIP_LABEL: Record<CoverageRow["relationship"], string> = {
@@ -80,7 +86,10 @@ type FormState = {
   relationship: CoverageRow["relationship"];
   principalName: string;
   principalMembershipNumber: string;
+  programme: string;
+  registeredHere: boolean;
   primaryProvider: string;
+  copayExempt: boolean;
   validFrom: string;
   validTo: string;
   notes: string;
@@ -93,7 +102,10 @@ const EMPTY_FORM: FormState = {
   relationship: "principal",
   principalName: "",
   principalMembershipNumber: "",
+  programme: "",
+  registeredHere: false,
   primaryProvider: "",
+  copayExempt: false,
   validFrom: "",
   validTo: "",
   notes: "",
@@ -107,7 +119,10 @@ function toForm(c: CoverageRow): FormState {
     relationship: c.relationship,
     principalName: c.principalName ?? "",
     principalMembershipNumber: c.principalMembershipNumber ?? "",
+    programme: c.programme ?? "",
+    registeredHere: c.registeredHere,
     primaryProvider: c.primaryProvider ?? "",
+    copayExempt: c.copayExempt,
     validFrom: c.validFrom ?? "",
     validTo: c.validTo ?? "",
     notes: c.notes ?? "",
@@ -153,6 +168,8 @@ export default function CoveragePanel({ patientId, insuranceType }: { patientId:
     setEditing(c.id);
   };
 
+  const formIsNhia = isPublicScheme(hmoOptions.find((h) => String(h.id) === form.hmoId)?.payerType);
+
   const save = async () => {
     setFormError("");
     setIsSaving(true);
@@ -161,7 +178,7 @@ export default function CoveragePanel({ patientId, insuranceType }: { patientId:
       const res = await fetch(isNew ? key : `${key}/${editing}`, {
         method: isNew ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, hmoId: Number(form.hmoId), ...(isNew && { status: "active" }) }),
+        body: JSON.stringify({ ...form, programme: formIsNhia ? form.programme : "", hmoId: Number(form.hmoId), ...(isNew && { status: "active" }) }),
       });
       const body = await res.json();
       if (!res.ok) {
@@ -272,10 +289,50 @@ export default function CoveragePanel({ patientId, insuranceType }: { patientId:
           Valid to <span className="font-normal text-gray-400">(optional)</span>
           <input type="date" value={form.validTo} onChange={(e) => setForm({ ...form, validTo: e.target.value })} className={inputClass} />
         </label>
-        <label className="block text-xs font-medium text-gray-600 sm:col-span-2">
-          Primary care provider (capitation) <span className="font-normal text-gray-400">(optional)</span>
-          <input type="text" value={form.primaryProvider} onChange={(e) => setForm({ ...form, primaryProvider: e.target.value })} placeholder="Facility the enrollee is registered with" className={inputClass} />
-        </label>
+        {formIsNhia && (
+          <label className="block text-xs font-medium text-gray-600 sm:col-span-2">
+            NHIA programme
+            <select
+              value={form.programme}
+              onChange={(e) => setForm({ ...form, programme: e.target.value, copayExempt: isCopayExemptProgramme(e.target.value) })}
+              className={inputClass}
+            >
+              <option value="">Select…</option>
+              {NHIA_PROGRAMMES.map((p) => (
+                <option key={p.key} value={p.key}>{p.label}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="space-y-2 sm:col-span-2">
+          <label className="flex items-start gap-2 text-sm text-gray-800">
+            <input
+              type="checkbox"
+              checked={form.registeredHere}
+              onChange={(e) => setForm({ ...form, registeredHere: e.target.checked })}
+              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600"
+            />
+            <span>
+              Registered with this hospital for primary care
+              <span className="block text-xs text-gray-500">The payer&apos;s capitation covers their primary care here, so it isn&apos;t claimed.</span>
+            </span>
+          </label>
+          {!form.registeredHere && (
+            <label className="block text-xs font-medium text-gray-600">
+              Registered hospital <span className="font-normal text-gray-400">(optional)</span>
+              <input type="text" value={form.primaryProvider} onChange={(e) => setForm({ ...form, primaryProvider: e.target.value })} placeholder="Facility the enrollee is registered with" className={inputClass} />
+            </label>
+          )}
+          <label className="flex items-center gap-2 text-sm text-gray-800">
+            <input
+              type="checkbox"
+              checked={form.copayExempt}
+              onChange={(e) => setForm({ ...form, copayExempt: e.target.checked })}
+              className="h-4 w-4 rounded border-gray-300 text-blue-600"
+            />
+            Exempt from the medicines co-pay
+          </label>
+        </div>
       </div>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => setEditing(null)} className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
@@ -296,7 +353,7 @@ export default function CoveragePanel({ patientId, insuranceType }: { patientId:
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-bold text-gray-700 uppercase tracking-wide">Insurance &amp; HMO coverage</h3>
+        <h3 className="text-sm font-bold text-gray-700 uppercase tracking-wide">Insurance coverage</h3>
         {editing === null && (
           <button onClick={openNew} className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800">
             <PlusIcon className="h-4 w-4" />
@@ -330,6 +387,15 @@ export default function CoveragePanel({ patientId, insuranceType }: { patientId:
                         {active.relationship !== "principal" &&
                           ` of ${active.principalName ?? ""}${active.principalMembershipNumber ? ` (${active.principalMembershipNumber})` : ""}`}
                       </p>
+                      {active.programme && <p className="text-xs text-gray-500">{programmeLabel(active.programme)}</p>}
+                      {(active.registeredHere || active.primaryProvider || isPublicScheme(active.payerType)) && (
+                        <p className="text-xs text-gray-500">
+                          {active.registeredHere
+                            ? "Registered here for primary care"
+                            : `Registered at ${active.primaryProvider ?? "another hospital"} — primary care here needs a code`}
+                        </p>
+                      )}
+                      {active.copayExempt && <p className="text-xs text-gray-500">No co-pay on medicines</p>}
                       <p className="text-xs text-gray-500">
                         Valid {active.validFrom ?? "—"} → {active.validTo ?? "open-ended"}
                         {!inEffect && <span className="ml-1 font-medium text-red-600">(not in effect today — billed self-pay)</span>}
@@ -392,7 +458,7 @@ export default function CoveragePanel({ patientId, insuranceType }: { patientId:
             editing !== "new" && (
               <div className="rounded-xl border border-dashed border-gray-300 p-4 text-sm text-gray-600">
                 No active HMO coverage — billed as self-pay
-                {insuranceType && insuranceType !== "hmo" && <span className="text-gray-400"> ({insuranceType})</span>}.
+                {insuranceType && !isInsured(insuranceType) && <span className="text-gray-400"> ({insuranceType})</span>}.
               </div>
             )
           )}

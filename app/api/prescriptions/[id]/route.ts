@@ -96,6 +96,10 @@ export async function PATCH(
         details: {
           paymentStatus: "paid",
           ...(prep.desk && prep.desk.tenders.length > 1 && { tenders: prep.desk.tenders }),
+          ...(priced.get(itemKey("prescription", id))?.basis === "capitated" && {
+            capitatedAmount: priced.get(itemKey("prescription", id))!.payerCovers,
+            patientAmount: priced.get(itemKey("prescription", id))!.patientAmount,
+          }),
           ...(priced.get(itemKey("prescription", id))?.basis === "covered" && {
             hmoAmount: priced.get(itemKey("prescription", id))!.hmoAmount,
             patientAmount: priced.get(itemKey("prescription", id))!.patientAmount,

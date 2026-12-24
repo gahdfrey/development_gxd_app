@@ -10,6 +10,15 @@ type Executor = typeof db | Tx;
 /** NHIA: HMOs must respond to pre-authorization requests within one hour. */
 export const AUTH_SLA_MINUTES = 60;
 
+/** NHIA: emergencies are treated first, with the code obtained within 48 hours. */
+export const EMERGENCY_CODE_HOURS = 48;
+
+/** When an emergency's code is due, counted from when the request was raised
+ * (the nearest record of when treatment began). Null if not an emergency. */
+export function emergencyCodeDueAt(a: { isEmergency: boolean; requestedAt: Date | string }): Date | null {
+  return a.isEmergency ? new Date(new Date(a.requestedAt).getTime() + EMERGENCY_CODE_HOURS * 3_600_000) : null;
+}
+
 export const AUTH_CHANNELS = ["phone", "whatsapp", "email", "hmo_portal", "other"] as const;
 export type AuthStatus = "pending" | "approved" | "denied" | "cancelled";
 

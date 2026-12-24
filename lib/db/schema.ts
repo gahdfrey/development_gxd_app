@@ -103,6 +103,9 @@ export const hmos = pgTable("hmos", {
   // Days after the service date within which the HMO accepts a claim; null =
   // unknown. Drives the claim scrubber's "late submission" check.
   claimSubmissionDays: integer("claim_submission_days"),
+  // This hospital's provider number with the payer (for NHIA payers, its NHIA
+  // accreditation code), printed on claims.
+  providerCode: text("provider_code"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -1047,6 +1050,16 @@ export const priceListItems = pgTable("price_list_items", {
   coverage: text("coverage").notNull().default("covered"), // "covered" | "excluded"
   copayPercent: integer("copay_percent").notNull().default(0),
   requiresAuthorization: boolean("requires_authorization").notNull().default(false),
+  // How the payer pays for the service:
+  //   "fee_for_service" → claimed per service
+  //   "capitation"      → already paid for by the fixed amount the payer sends
+  //                       in advance for enrollees registered at this hospital,
+  //                       so it's never claimed for them. An enrollee registered
+  //                       elsewhere is claimed per service, and needs a code.
+  paymentMethod: text("payment_method").notNull().default("fee_for_service"),
+  // The payer's own code for the service (e.g. from the NHIA price list),
+  // printed on claims.
+  code: text("code"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
@@ -1075,6 +1088,8 @@ export const hmoCharges = pgTable("hmo_charges", {
   itemType: text("item_type").notNull(), // "request" | "prescription"
   itemId: integer("item_id").notNull(),
   description: text("description"),
+  // The payer's code for the service, from the price list at settlement.
+  serviceCode: text("service_code"),
   policyNumber: text("policy_number"),
   tariffPrice: integer("tariff_price").notNull(),
   hmoAmount: integer("hmo_amount").notNull(),
@@ -1107,6 +1122,63 @@ export const hmoCharges = pgTable("hmo_charges", {
 export type HmoCharge = typeof hmoCharges.$inferSelect;
 export type NewHmoCharge = typeof hmoCharges.$inferInsert;
 
+// ─── Capitated Services ───────────────────────────────────────────────────────
+// Services given to enrollees registered here that the payer's capitation
+// already pays for. Written at settlement like hmo_charges, but kept apart
+// from it because these must never reach a claim. itemType / itemId as in
+// hmo_charges; the unique index makes recording idempotent.
+export const capitatedServices = pgTable("capitated_services", {
+  id: serial("id").primaryKey(),
+  organisationId: integer("organisation_id").notNull().references(() => organisations.id),
+  patientId: integer("patient_id").notNull().references(() => patients.id),
+  hmoId: integer("hmo_id").notNull().references(() => hmos.id),
+  priceListId: integer("price_list_id").notNull().references(() => priceLists.id),
+  coverageId: integer("coverage_id").references(() => patientCoverages.id),
+  itemType: text("item_type").notNull(), // "request" | "prescription" | "charge"
+  itemId: integer("item_id").notNull(),
+  description: text("description"),
+  policyNumber: text("policy_number"),
+  tariffPrice: integer("tariff_price").notNull(),
+  // The part of tariffPrice that capitation absorbs (tariff minus co-pay).
+  capitatedAmount: integer("capitated_amount").notNull(),
+  patientAmount: integer("patient_amount").notNull(),
+  serviceDate: timestamp("service_date", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  itemUnique: uniqueIndex("capitated_services_item_idx").on(t.itemType, t.itemId),
+  orgHmoDateIdx: index("capitated_services_org_hmo_date_idx").on(t.organisationId, t.hmoId, t.serviceDate),
+}));
+
+export type CapitatedService = typeof capitatedServices.$inferSelect;
+export type NewCapitatedService = typeof capitatedServices.$inferInsert;
+
+// ─── Capitation Payments ──────────────────────────────────────────────────────
+// The fixed amounts payers send for enrollees registered here. A month can
+// have several rows (part-payments, arrears): enrolleeCount and
+// ratePerEnrollee go on the main one, and give the amount expected. Compared
+// with capitated_services in lib/billing/capitation.ts.
+export const capitationPayments = pgTable("capitation_payments", {
+  id: serial("id").primaryKey(),
+  organisationId: integer("organisation_id").notNull().references(() => organisations.id),
+  hmoId: integer("hmo_id").notNull().references(() => hmos.id),
+  periodMonth: text("period_month").notNull(), // YYYY-MM the payment is for
+  enrolleeCount: integer("enrollee_count"),
+  ratePerEnrollee: integer("rate_per_enrollee"),
+  amountReceived: integer("amount_received").notNull(),
+  receivedDate: text("received_date").notNull(), // YYYY-MM-DD
+  reference: text("reference"),
+  notes: text("notes"),
+  createdBy: integer("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+}, (t) => ({
+  orgHmoMonthIdx: index("capitation_payments_org_hmo_month_idx").on(t.organisationId, t.hmoId, t.periodMonth),
+}));
+
+export type CapitationPayment = typeof capitationPayments.$inferSelect;
+export type NewCapitationPayment = typeof capitationPayments.$inferInsert;
+
 // ─── Patient Coverages (payer enrollee records) ───────────────────────────────
 // A patient's enrolment with a payer: membership number, plan, whether they
 // are the principal member or a dependant, and the validity window. A patient
@@ -1130,8 +1202,15 @@ export const patientCoverages = pgTable("patient_coverages", {
   relationship: text("relationship").notNull().default("principal"), // "principal" | "spouse" | "child" | "other"
   principalName: text("principal_name"),
   principalMembershipNumber: text("principal_membership_number"),
-  // Capitation: the facility the enrollee is registered with for primary care.
+  // NHIA programme (lib/insurance.ts NHIA_PROGRAMMES); null for private HMOs.
+  programme: text("programme"),
+  // Capitation: whether this hospital is the enrollee's registered primary
+  // provider, and if not, the name of the facility that is.
+  registeredHere: boolean("registered_here").notNull().default(false),
   primaryProvider: text("primary_provider"),
+  // Enrollee pays no co-pay on medicines (NHIA: youth corps members and
+  // vulnerable groups). Doesn't lift co-insurance on other services.
+  copayExempt: boolean("copay_exempt").notNull().default(false),
   validFrom: text("valid_from"), // YYYY-MM-DD; null = no start limit
   validTo: text("valid_to"), // YYYY-MM-DD, inclusive; null = open-ended
   status: text("status").notNull().default("active"), // "active" | "suspended" | "ended"

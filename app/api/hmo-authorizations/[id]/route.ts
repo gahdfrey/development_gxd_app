@@ -16,6 +16,7 @@ const text = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim(
  *   approve   { code, validUntil? }       pending → approved
  *   deny      { denialReason }            pending → denied
  *   escalate  { escalationNote }          pending & sent → escalated (stays pending)
+ *   emergency { isEmergency }             pending → mark / unmark as an emergency (48-hour code rule)
  *   cancel    { notes? }                  pending → cancelled
  *   update    { code?, validUntil? }      approved → correct the code / validity
  */
@@ -83,6 +84,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         set = { escalatedAt: now, escalatedBy: userId, escalationNote };
         break;
       }
+      case "emergency": {
+        const err = requirePending();
+        if (err) return err;
+        if (typeof body.isEmergency !== "boolean") return NextResponse.json({ error: "Say whether it's an emergency" }, { status: 400 });
+        set = { isEmergency: body.isEmergency };
+        break;
+      }
       case "cancel": {
         const err = requirePending();
         if (err) return err;
@@ -116,6 +124,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         const conds = [];
         if (byType("request").length) conds.push(and(eq(hmoCharges.itemType, "request"), inArray(hmoCharges.itemId, byType("request"))));
         if (byType("prescription").length) conds.push(and(eq(hmoCharges.itemType, "prescription"), inArray(hmoCharges.itemId, byType("prescription"))));
+        if (byType("charge").length) conds.push(and(eq(hmoCharges.itemType, "charge"), inArray(hmoCharges.itemId, byType("charge"))));
         if (conds.length > 0) {
           await tx
             .update(hmoCharges)

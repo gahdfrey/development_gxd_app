@@ -1,5 +1,6 @@
 "use client";
 
+import { isPublicScheme } from "@/lib/insurance";
 import { useState, useMemo } from "react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
@@ -23,6 +24,7 @@ const EMPTY_FORM = {
   phone: "",
   email: "",
   claimSubmissionDays: "",
+  providerCode: "",
 };
 
 const columnHelper = createColumnHelper<HMO>();
@@ -48,6 +50,7 @@ export default function HMOSetupPage() {
         contactPerson: hmo.contactPerson || "",
         phone: hmo.phone || "",
         email: hmo.email || "",
+        providerCode: hmo.providerCode || "",
         claimSubmissionDays: hmo.claimSubmissionDays != null ? String(hmo.claimSubmissionDays) : "",
       });
     } else {
@@ -297,6 +300,12 @@ export default function HMOSetupPage() {
                   <option key={k} value={k}>{label}</option>
                 ))}
               </select>
+              {isPublicScheme(formData.payerType) && (
+                <p className="mt-1 text-xs text-gray-500">
+                  If this HMO also covers private patients, add it twice, e.g. &ldquo;Hygeia&rdquo; and &ldquo;Hygeia –
+                  NHIA&rdquo;. The prices and claims are separate.
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="code" className="block text-sm font-medium text-gray-700 mb-1">
@@ -347,6 +356,21 @@ export default function HMOSetupPage() {
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
+            </div>
+            <div>
+              <label htmlFor="providerCode" className="block text-sm font-medium text-gray-700 mb-1">
+                Your provider number <span className="text-gray-400 font-normal">(optional)</span>
+              </label>
+              <input
+                type="text"
+                id="providerCode"
+                value={formData.providerCode}
+                onChange={(e) => setFormData({ ...formData, providerCode: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                {isPublicScheme(formData.payerType) ? "Your NHIA or state accreditation code" : "The number this payer knows your hospital by"}, printed on claims.
+              </p>
             </div>
             <div>
               <label htmlFor="claimSubmissionDays" className="block text-sm font-medium text-gray-700 mb-1">

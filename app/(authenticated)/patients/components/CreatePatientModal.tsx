@@ -17,7 +17,7 @@ import FormSection from "./form/FormSection";
 import PatientDetailsFields from "./PatientDetailsFields";
 import NextOfKinFields from "./NextOfKinFields";
 import ReferralFields, { EMPTY_REFERRAL, type ReferralState } from "./ReferralFields";
-import type { PatientFormData } from "./patientForm";
+import { EMPTY_NHIA_FIELDS, insuranceFieldErrors, toPatientPayload, type PatientFormData } from "./patientForm";
 
 interface DuplicateMatch {
   id: number;
@@ -59,6 +59,7 @@ export default function CreatePatientModal({
     reset,
     watch,
     setError,
+    setValue,
   } = useForm<PatientFormData>({
     defaultValues: {
       firstname: "",
@@ -73,6 +74,7 @@ export default function CreatePatientModal({
       insuranceType: "",
       hmoId: "",
       policyNumber: "",
+      ...EMPTY_NHIA_FIELDS,
       nextOfKinFirstname: "",
       nextOfKinLastname: "",
       nextOfKinRelationship: "",
@@ -86,24 +88,17 @@ export default function CreatePatientModal({
   });
 
   const insuranceType = watch("insuranceType");
+  const registeredHere = watch("registeredHere");
 
   const submitPatient = async (data: PatientFormData, allowDuplicate: boolean) => {
     setIsSubmitting(true);
     setErrorMessage("");
 
-    if (data.insuranceType === "hmo") {
-      if (!data.hmoId || data.hmoId === "") {
-        setError("hmoId", { message: "Please select an HMO" });
-        setIsSubmitting(false);
-        return;
-      }
-      if (!data.policyNumber || data.policyNumber.trim() === "") {
-        setError("policyNumber", {
-          message: "Policy number is required for HMO insurance",
-        });
-        setIsSubmitting(false);
-        return;
-      }
+    const missing = insuranceFieldErrors(data);
+    if (missing) {
+      setError(missing.field, { message: missing.message });
+      setIsSubmitting(false);
+      return;
     }
 
     setReferralError("");
@@ -127,7 +122,7 @@ export default function CreatePatientModal({
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          ...data,
+          ...toPatientPayload(data),
           allowDuplicate,
           referral: referral.referred && referral.referrer
             ? { referrerId: referral.referrer.id, testIds: referral.testIds }
@@ -247,6 +242,8 @@ export default function CreatePatientModal({
                 errors={errors}
                 hmos={hmos}
                 insuranceType={insuranceType}
+                setValue={setValue}
+                registeredHere={registeredHere}
               />
             </FormSection>
 

@@ -6,8 +6,8 @@ import { normalizeEmail } from "@/lib/utils/normalizeEmail";
 import { getOrgId } from "@/lib/org";
 import { requirePermission } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
-import { applyRegistrationInsurance, hmoBelongsToOrg } from "@/lib/billing/coverage";
-import { createPatientPortalAccount } from "@/lib/patientPortal";
+import { applyRegistrationInsurance, validateRegistrationInsurance } from "@/lib/billing/coverage";
+import { createPatientPortalAccount, invitePatientToPortal } from "@/lib/patientPortal";
 
 export async function GET(
   request: Request,
@@ -79,8 +79,6 @@ export async function PUT(
       countryCode,
       phone,
       insuranceType,
-      hmoId,
-      policyNumber,
       nextOfKinFirstname,
       nextOfKinLastname,
       nextOfKinRelationship,
@@ -93,17 +91,9 @@ export async function PUT(
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    if (insuranceType === "hmo") {
-      if (!hmoId) {
-        return NextResponse.json({ error: "HMO selection is required for HMO insurance type" }, { status: 400 });
-      }
-      if (!policyNumber || policyNumber.trim() === "") {
-        return NextResponse.json({ error: "Policy number is required for HMO insurance type" }, { status: 400 });
-      }
-      if (!(await hmoBelongsToOrg(db, orgId, parseInt(hmoId)))) {
-        return NextResponse.json({ error: "Selected HMO was not found" }, { status: 400 });
-      }
-    }
+    const insuranceCheck = await validateRegistrationInsurance(db, orgId, body);
+    if ("error" in insuranceCheck) return NextResponse.json({ error: insuranceCheck.error }, { status: 400 });
+    const insurance = insuranceCheck.value;
 
     // The email is also the patient-portal login, so it follows the same rules
     // as at registration. Omitting it (older callers) leaves it unchanged.
@@ -172,9 +162,9 @@ export async function PUT(
           nin: cleanNin,
           countryCode,
           phone,
-          insuranceType,
-          hmoId: hmoId ? parseInt(hmoId) : null,
-          policyNumber: policyNumber || null,
+          insuranceType: insurance.insuranceType,
+          hmoId: insurance.hmoId,
+          policyNumber: insurance.policyNumber,
           nextOfKinFirstname: nextOfKinFirstname || null,
           nextOfKinLastname: nextOfKinLastname || null,
           nextOfKinRelationship: nextOfKinRelationship || null,
@@ -190,9 +180,7 @@ export async function PUT(
           orgId,
           patientId: id,
           actorId,
-          insuranceType,
-          hmoId: insuranceType === "hmo" && hmoId ? parseInt(hmoId) : null,
-          policyNumber: insuranceType === "hmo" ? policyNumber?.trim() || null : null,
+          ...insurance,
         });
         // Keep the portal login on the same email as the patient record.
         if (cleanEmail) {
@@ -219,7 +207,8 @@ export async function PUT(
         .limit(1);
       if (!portalUser) {
         try {
-          await createPatientPortalAccount(db, { orgId, patientId: id, firstname, lastname, email: cleanEmail });
+          const portalUserId = await createPatientPortalAccount(db, { orgId, patientId: id, firstname, lastname, email: cleanEmail });
+          void invitePatientToPortal({ userId: portalUserId, orgId, email: cleanEmail, firstname });
         } catch (portalErr) {
           console.warn("Could not create patient portal account:", portalErr);
         }
@@ -233,7 +222,7 @@ export async function PUT(
       action: "update",
       entityType: "patient",
       entityId: id,
-      details: { firstname, lastname, insuranceType },
+      details: { firstname, lastname, insuranceType: insurance.insuranceType },
     });
 
     return NextResponse.json(updatedPatient[0]);

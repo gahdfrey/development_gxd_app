@@ -8,8 +8,13 @@ import { fetcher } from "@/lib/fetcher";
 import Modal from "@/app/components/ui/Modal";
 import PermissionDenied from "@/app/components/ui/PermissionDenied";
 import { useToast } from "@/app/contexts/ToastContext";
-import { ArrowLeftIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArrowLeftIcon, ArrowUpTrayIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { naira, PAYER_TYPE_LABEL } from "../../components/billing";
+import { NHIA_MEDICINE_COPAY_PERCENT } from "@/lib/insurance";
+import type { ImportRow } from "@/lib/billing/priceListImport";
+import ImportPriceListModal from "./ImportPriceListModal";
+
+type PaymentMethod = "fee_for_service" | "capitation";
 
 type CatalogType = "lab_test" | "product" | "service" | "ward_bed" | "vaccine";
 
@@ -24,6 +29,8 @@ interface CatalogLine {
   coverage: "covered" | "excluded" | null;
   copayPercent: number;
   requiresAuthorization: boolean;
+  paymentMethod: PaymentMethod;
+  code: string | null;
 }
 
 interface PriceListDetail {
@@ -46,6 +53,8 @@ interface Draft {
   coverage: "covered" | "excluded";
   copayPercent: string;
   requiresAuthorization: boolean;
+  paymentMethod: PaymentMethod;
+  code: string;
 }
 
 const CATALOG_LABEL: Record<CatalogType, string> = {
@@ -58,13 +67,17 @@ const CATALOG_LABEL: Record<CatalogType, string> = {
 
 const lineKey = (l: { itemType: CatalogType; itemId: number }) => `${l.itemType}:${l.itemId}`;
 
-function toDraft(l: CatalogLine): Draft {
+/** NHIA lists start new medicines at the standard 10% co-pay. */
+function toDraft(l: CatalogLine, payerType: string): Draft {
+  const defaultCopay = payerType === "nhia" && l.itemType === "product" ? NHIA_MEDICINE_COPAY_PERCENT : 0;
   return {
     listed: l.listed,
     price: String(l.price ?? l.basePrice),
     coverage: l.coverage ?? "covered",
-    copayPercent: String(l.copayPercent ?? 0),
+    copayPercent: String(l.listed ? l.copayPercent : defaultCopay),
     requiresAuthorization: l.requiresAuthorization,
+    paymentMethod: l.paymentMethod,
+    code: l.code ?? "",
   };
 }
 
@@ -75,7 +88,9 @@ function sameDraft(a: Draft, b: Draft): boolean {
     a.price === b.price &&
     a.coverage === b.coverage &&
     a.copayPercent === b.copayPercent &&
-    a.requiresAuthorization === b.requiresAuthorization
+    a.requiresAuthorization === b.requiresAuthorization &&
+    a.paymentMethod === b.paymentMethod &&
+    a.code.trim() === b.code.trim()
   );
 }
 
@@ -95,10 +110,11 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
   const [header, setHeader] = useState({ name: "", effectiveFrom: "", effectiveTo: "", isActive: true });
   const [headerError, setHeaderError] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const original = useMemo(() => {
     const map: Record<string, Draft> = {};
-    for (const l of data?.items ?? []) map[lineKey(l)] = toDraft(l);
+    for (const l of data?.items ?? []) map[lineKey(l)] = toDraft(l, data!.payerType);
     return map;
   }, [data]);
 
@@ -116,7 +132,7 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
     return (data?.items ?? []).filter((l) => {
       if (typeFilter !== "all" && l.itemType !== typeFilter) return false;
       if (onlyListed && !drafts[lineKey(l)]?.listed) return false;
-      return !q || l.name.toLowerCase().includes(q) || (l.group ?? "").toLowerCase().includes(q);
+      return !q || l.name.toLowerCase().includes(q) || (l.group ?? "").toLowerCase().includes(q) || (l.code ?? "").toLowerCase().includes(q);
     });
   }, [data, search, typeFilter, onlyListed, drafts]);
 
@@ -157,6 +173,43 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
     });
   };
 
+  const applyImport = (rows: { key: string; row: ImportRow }[]) => {
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const { key, row } of rows) {
+        next[key] = {
+          ...next[key],
+          listed: true,
+          coverage: "covered",
+          price: String(row.price),
+          ...(row.code && { code: row.code }),
+          ...(row.copayPercent !== undefined && { copayPercent: String(row.copayPercent) }),
+          ...(row.paymentMethod && { paymentMethod: row.paymentMethod }),
+          ...(row.requiresAuthorization !== undefined && { requiresAuthorization: row.requiresAuthorization }),
+        };
+      }
+      return next;
+    });
+    showToast(`Filled in ${rows.length} price(s). Check them, then save.`, "success");
+  };
+
+  const downloadTemplate = () => {
+    const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const lines = data.items.map((l) => {
+      const d = drafts[lineKey(l)];
+      return d?.listed
+        ? [cell(d.code), cell(l.name), d.price, d.copayPercent, d.paymentMethod === "capitation" ? "Capitation" : "Claim per service", d.requiresAuthorization ? "Yes" : "No"]
+        : ["", cell(l.name), "", "", "", ""];
+    });
+    const csv = ["Code,Service,Price,Co-pay %,Paid by,Needs auth", ...lines.map((l) => l.join(","))].join("\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${data.name}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const invalid = dirtyKeys.some((k) => {
     const d = drafts[k];
     if (!d.listed) return false;
@@ -180,6 +233,8 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
           coverage: d.coverage,
           copayPercent: Number(d.copayPercent),
           requiresAuthorization: d.requiresAuthorization,
+          paymentMethod: d.paymentMethod,
+          code: d.code.trim() || null,
         });
       } else if (l.listed) {
         remove.push({ itemType: l.itemType, itemId: l.itemId });
@@ -265,8 +320,20 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
               {listedCount} of {data.items.length} services on this tariff. Services not on it are billed to the patient
               at the self-pay price.
             </p>
+            <p className="text-gray-500 text-xs mt-1 max-w-3xl">
+              <span className="font-medium text-gray-600">Capitation</span> is care the payer already covers with its
+              fixed payment for patients registered here, so it&apos;s never claimed for them. Patients registered at
+              another hospital need a referral or emergency code, and are claimed per service.
+            </p>
           </div>
           <div className="flex gap-2 self-start">
+            <button
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
+            >
+              <ArrowUpTrayIcon className="h-4 w-4" />
+              Import
+            </button>
             <button
               onClick={openHeader}
               className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
@@ -337,7 +404,7 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
-                {["On tariff", "Service", "Self-pay", "HMO tariff (₦)", "Coverage", "Co-pay %", "Needs auth", "Patient pays"].map((h) => (
+                {["On tariff", "Service", "Payer code", "Self-pay", "HMO tariff (₦)", "Coverage", "Paid by", "Co-pay %", "Needs auth", "Patient pays"].map((h) => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">
                     {h}
                   </th>
@@ -347,7 +414,7 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
             <tbody className="divide-y divide-gray-100">
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-6 sm:py-8 text-center text-sm text-gray-500">No services match.</td>
+                  <td colSpan={10} className="px-4 py-6 sm:py-8 text-center text-sm text-gray-500">No services match.</td>
                 </tr>
               )}
               {visible.map((l) => {
@@ -377,6 +444,17 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
                         {l.group ?? CATALOG_LABEL[l.itemType]}
                       </span>
                     </td>
+                    <td className="px-4 py-2.5">
+                      <input
+                        type="text"
+                        maxLength={50}
+                        value={d.code}
+                        disabled={!d.listed}
+                        onChange={(e) => update(k, { code: e.target.value })}
+                        className={`w-28 ${inputClass}`}
+                        aria-label={`The payer's code for ${l.name}`}
+                      />
+                    </td>
                     <td className="px-4 py-2.5 text-sm text-gray-600 whitespace-nowrap">{naira(l.basePrice)}</td>
                     <td className="px-4 py-2.5">
                       <input
@@ -397,6 +475,18 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
                       >
                         <option value="covered">Covered</option>
                         <option value="excluded">Excluded</option>
+                      </select>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <select
+                        value={d.paymentMethod}
+                        disabled={!d.listed || d.coverage === "excluded"}
+                        onChange={(e) => update(k, { paymentMethod: e.target.value as PaymentMethod })}
+                        className={`bg-white ${inputClass}`}
+                        aria-label={`How the payer pays for ${l.name}`}
+                      >
+                        <option value="fee_for_service">Claim per service</option>
+                        <option value="capitation">Capitation</option>
                       </select>
                     </td>
                     <td className="px-4 py-2.5">
@@ -511,6 +601,14 @@ export default function PriceListEditorPage({ params }: { params: Promise<{ id: 
           </div>
         </div>
       </Modal>
+
+      <ImportPriceListModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
+        catalog={data.items.map((l) => ({ key: lineKey(l), name: l.name, code: drafts[lineKey(l)]?.code || null }))}
+        onDownloadTemplate={downloadTemplate}
+        onApply={applyImport}
+      />
 
       <Modal isOpen={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete price list">
         <div className="space-y-4">

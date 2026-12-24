@@ -1,5 +1,11 @@
 import { db } from "@/lib/db";
+import { emergencyCodeDueAt, EMERGENCY_CODE_HOURS } from "@/lib/billing/authorizations";
+import { isPublicScheme } from "@/lib/insurance";
 import {
+  admissions,
+  patientCharges,
+  patients,
+  users,
   hmoCharges,
   hmoAuthorizations,
   hmos,
@@ -25,7 +31,10 @@ export interface ClaimIssue {
     | "missing_diagnosis"
     | "late_submission"
     | "eligibility_unverified"
-    | "duplicate_line";
+    | "duplicate_line"
+    | "missing_nin"
+    | "missing_service_code"
+    | "emergency_code_late";
   severity: IssueSeverity;
   message: string;
 }
@@ -48,6 +57,8 @@ export function monthBounds(month: string): { start: Date; end: Date } {
  *    code; the authorization had expired by the service date; no membership
  *    number on the claim.
  *  warnings (submit, but expect queries): no coded diagnosis on the visit;
+ *    (NHIA and state schemes) no NIN or no NHIA service code; an emergency
+ *    code obtained after 48 hours;
  *    past the HMO's submission window; eligibility not verified around the
  *    service date; duplicate-looking lines (same patient, service, day).
  */
@@ -74,37 +85,23 @@ export async function scrubCharges(
       authValidUntil: hmoAuthorizations.validUntil,
       serviceDate: hmoCharges.serviceDate,
       submissionDays: hmos.claimSubmissionDays,
+      payerType: hmos.payerType,
+      serviceCode: hmoCharges.serviceCode,
+      nin: patients.nin,
+      authIsEmergency: hmoAuthorizations.isEmergency,
+      authRequestedAt: hmoAuthorizations.requestedAt,
+      authRespondedAt: hmoAuthorizations.respondedAt,
     })
     .from(hmoCharges)
     .leftJoin(hmoAuthorizations, eq(hmoCharges.authorizationId, hmoAuthorizations.id))
     .leftJoin(hmos, eq(hmoCharges.hmoId, hmos.id))
+    .leftJoin(patients, eq(hmoCharges.patientId, patients.id))
     .where(and(eq(hmoCharges.organisationId, orgId), inArray(hmoCharges.id, chargeIds)));
 
-  // Diagnosis: request/prescription → appointment → visit → visit_diagnoses.
-  const reqIds = charges.filter((c) => c.itemType === "request").map((c) => c.itemId);
-  const rxIds = charges.filter((c) => c.itemType === "prescription").map((c) => c.itemId);
-  const [reqAppts, rxAppts] = await Promise.all([
-    reqIds.length
-      ? executor.select({ id: requests.id, appointmentId: requests.appointmentId }).from(requests).where(inArray(requests.id, reqIds))
-      : Promise.resolve([]),
-    rxIds.length
-      ? executor.select({ id: prescriptions.id, appointmentId: prescriptions.appointmentId }).from(prescriptions).where(inArray(prescriptions.id, rxIds))
-      : Promise.resolve([]),
+  const [context, diagnoses] = await Promise.all([
+    getLineContext(executor, charges),
+    getLineDiagnoses(executor, charges),
   ]);
-  const apptByItem = new Map<string, number | null>([
-    ...reqAppts.map((r) => [`request:${r.id}`, r.appointmentId] as const),
-    ...rxAppts.map((r) => [`prescription:${r.id}`, r.appointmentId] as const),
-  ]);
-  const apptIds = [...new Set([...apptByItem.values()].filter((v): v is number => v != null))];
-  const diagnosedAppts = new Set<number>();
-  if (apptIds.length > 0) {
-    const rows = await executor
-      .selectDistinct({ appointmentId: visits.appointmentId })
-      .from(visitDiagnoses)
-      .innerJoin(visits, eq(visitDiagnoses.visitId, visits.id))
-      .where(and(inArray(visits.appointmentId, apptIds), isNotNull(visitDiagnoses.icdCode)));
-    for (const r of rows) diagnosedAppts.add(r.appointmentId);
-  }
 
   // Eligibility: an "eligible" check within the org's recheck window
   // before (or on) the service date.
@@ -128,7 +125,7 @@ export async function scrubCharges(
     }
   }
 
-  const dupKey = (c: (typeof charges)[number]) => `${c.patientId}|${c.description}|${lagosDate(c.serviceDate)}`;
+  const dupKey = (c: (typeof charges)[number]) => `${c.patientId}|${c.description}|${context.get(c.id)?.chargeDate ?? lagosDate(c.serviceDate)}`;
   const dupCounts = new Map<string, number>();
   for (const c of charges) dupCounts.set(dupKey(c), (dupCounts.get(dupKey(c)) ?? 0) + 1);
 
@@ -145,13 +142,26 @@ export async function scrubCharges(
     if (!c.policyNumber) {
       issues.push({ code: "missing_membership", severity: "error", message: "No membership / policy number" });
     }
-    const appt = apptByItem.get(`${c.itemType}:${c.itemId}`);
-    if (appt == null || !diagnosedAppts.has(appt)) {
+    // Vaccinations are preventive, so they carry no diagnosis.
+    const appt = context.get(c.id)?.appointmentId ?? null;
+    if (!diagnoses.has(c.id) && !context.get(c.id)?.isVaccine) {
       issues.push({
         code: "missing_diagnosis",
         severity: "warning",
         message: appt == null ? "Not linked to a consultation — no diagnosis on the claim" : "No ICD-11 diagnosis recorded on the consultation",
       });
+    }
+    if (isPublicScheme(c.payerType) && !c.nin) {
+      issues.push({ code: "missing_nin", severity: "warning", message: "No NIN on the patient's record" });
+    }
+    if (isPublicScheme(c.payerType) && !c.serviceCode) {
+      issues.push({ code: "missing_service_code", severity: "warning", message: "No NHIA code for this service" });
+    }
+    if (c.authIsEmergency && c.authRequestedAt && c.authRespondedAt) {
+      const due = emergencyCodeDueAt({ isEmergency: true, requestedAt: c.authRequestedAt })!;
+      if (c.authRespondedAt > due) {
+        issues.push({ code: "emergency_code_late", severity: "warning", message: `Emergency code came after the ${EMERGENCY_CODE_HOURS}-hour limit` });
+      }
     }
     if (c.submissionDays != null) {
       const deadline = new Date(c.serviceDate.getTime() + c.submissionDays * 86_400_000);
@@ -196,31 +206,116 @@ export async function closeBatchIfSettled(executor: Executor, batchId: number): 
     .where(and(eq(claimBatches.id, batchId), sql`${claimBatches.status} <> 'draft'`));
 }
 
-/**
- * ICD-11 diagnoses recorded on the consultation behind each charge line
- * (request/prescription → appointment → visit → visit_diagnoses), formatted
- * "CODE Title; CODE Title" — printed on the claim.
- */
-export async function getLineDiagnoses(
-  executor: Executor,
-  lines: { id: number; itemType: string; itemId: number }[],
-): Promise<Map<number, string>> {
-  const result = new Map<number, string>();
-  const reqIds = lines.filter((l) => l.itemType === "request").map((l) => l.itemId);
-  const rxIds = lines.filter((l) => l.itemType === "prescription").map((l) => l.itemId);
-  const [reqAppts, rxAppts] = await Promise.all([
+/** What a claim line needs to know about the bill item behind it. */
+export interface LineContext {
+  /** The consultation behind the item: its own, else its admission's. */
+  appointmentId: number | null;
+  admissionId: number | null;
+  admittedAt: Date | null;
+  dischargedAt: Date | null;
+  /** Prescriber / requester, or the admitting doctor for ward charges. */
+  doctorName: string | null;
+  quantity: number;
+  /** YYYY-MM-DD a bed day or service was given (its charge date); null for
+   * tests and drugs, which go by the date they were settled. */
+  chargeDate: string | null;
+  isVaccine: boolean;
+}
+
+type LineRef = { id: number; itemType: string; itemId: number };
+
+export async function getLineContext(executor: Executor, lines: LineRef[]): Promise<Map<number, LineContext>> {
+  const ids = (type: string) => lines.filter((l) => l.itemType === type).map((l) => l.itemId);
+  const [reqIds, rxIds, chargeIds] = [ids("request"), ids("prescription"), ids("charge")];
+  const stay = {
+    admissionId: admissions.id,
+    stayAppointmentId: admissions.appointmentId,
+    admittedAt: admissions.admittedAt,
+    dischargedAt: admissions.dischargedAt,
+  };
+  const doctor = { firstname: users.firstname, lastname: users.lastname };
+  const [reqs, rxs, chs] = await Promise.all([
     reqIds.length
-      ? executor.select({ id: requests.id, appointmentId: requests.appointmentId }).from(requests).where(inArray(requests.id, reqIds))
+      ? executor
+          .select({ id: requests.id, appointmentId: requests.appointmentId, ...doctor })
+          .from(requests)
+          .leftJoin(users, eq(requests.requestedBy, users.id))
+          .where(inArray(requests.id, reqIds))
       : Promise.resolve([]),
     rxIds.length
-      ? executor.select({ id: prescriptions.id, appointmentId: prescriptions.appointmentId }).from(prescriptions).where(inArray(prescriptions.id, rxIds))
+      ? executor
+          .select({ id: prescriptions.id, appointmentId: prescriptions.appointmentId, ...stay, ...doctor })
+          .from(prescriptions)
+          .leftJoin(admissions, eq(prescriptions.admissionId, admissions.id))
+          .leftJoin(users, eq(prescriptions.requestedBy, users.id))
+          .where(inArray(prescriptions.id, rxIds))
+      : Promise.resolve([]),
+    chargeIds.length
+      ? executor
+          .select({
+            id: patientCharges.id,
+            appointmentId: patientCharges.appointmentId,
+            quantity: patientCharges.quantity,
+            chargeDate: patientCharges.chargeDate,
+            sourceType: patientCharges.sourceType,
+            ...stay,
+            ...doctor,
+          })
+          .from(patientCharges)
+          .leftJoin(admissions, eq(patientCharges.admissionId, admissions.id))
+          .leftJoin(users, eq(admissions.admittingDoctorId, users.id))
+          .where(inArray(patientCharges.id, chargeIds))
       : Promise.resolve([]),
   ]);
-  const apptByItem = new Map<string, number | null>([
-    ...reqAppts.map((r) => [`request:${r.id}`, r.appointmentId] as const),
-    ...rxAppts.map((r) => [`prescription:${r.id}`, r.appointmentId] as const),
-  ]);
-  const apptIds = [...new Set([...apptByItem.values()].filter((v): v is number => v != null))];
+
+  const name = (d: { firstname: string | null; lastname: string | null }) => [d.firstname, d.lastname].filter(Boolean).join(" ") || null;
+  const noStay = { admissionId: null, admittedAt: null, dischargedAt: null };
+  const byItem = new Map<string, LineContext>();
+  for (const r of reqs) {
+    byItem.set(`request:${r.id}`, { ...noStay, appointmentId: r.appointmentId, doctorName: name(r), quantity: 1, chargeDate: null, isVaccine: false });
+  }
+  for (const r of rxs) {
+    byItem.set(`prescription:${r.id}`, {
+      appointmentId: r.appointmentId ?? r.stayAppointmentId,
+      admissionId: r.admissionId,
+      admittedAt: r.admittedAt,
+      dischargedAt: r.dischargedAt,
+      doctorName: name(r),
+      quantity: 1,
+      chargeDate: null,
+      isVaccine: false,
+    });
+  }
+  for (const c of chs) {
+    byItem.set(`charge:${c.id}`, {
+      appointmentId: c.appointmentId ?? c.stayAppointmentId,
+      admissionId: c.admissionId,
+      admittedAt: c.admittedAt,
+      dischargedAt: c.dischargedAt,
+      doctorName: name(c),
+      quantity: c.quantity,
+      chargeDate: c.chargeDate,
+      isVaccine: c.sourceType === "vaccine",
+    });
+  }
+
+  const result = new Map<number, LineContext>();
+  for (const l of lines) {
+    const ctx = byItem.get(`${l.itemType}:${l.itemId}`);
+    if (ctx) result.set(l.id, ctx);
+  }
+  return result;
+}
+
+/**
+ * ICD-11 diagnoses recorded on the consultation behind each charge line,
+ * formatted "CODE Title; CODE Title" — printed on the claim. Ward charges and
+ * inpatient drugs use the consultation the patient was admitted from.
+ */
+export async function getLineDiagnoses(executor: Executor, lines: LineRef[]): Promise<Map<number, string>> {
+  const result = new Map<number, string>();
+  const context = await getLineContext(executor, lines);
+  const apptIds = [...new Set([...context.values()].map((c) => c.appointmentId).filter((v): v is number => v != null))];
   if (apptIds.length === 0) return result;
 
   const rows = await executor
@@ -235,7 +330,7 @@ export async function getLineDiagnoses(
     byAppt.set(r.appointmentId, list);
   }
   for (const l of lines) {
-    const appt = apptByItem.get(`${l.itemType}:${l.itemId}`);
+    const appt = context.get(l.id)?.appointmentId;
     const dx = appt != null ? byAppt.get(appt) : undefined;
     if (dx?.length) result.set(l.id, dx.join("; "));
   }
