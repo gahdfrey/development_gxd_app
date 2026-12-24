@@ -8,7 +8,6 @@ import { auditLogs } from "./lib/db/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { normalizeEmail } from "@/lib/utils/normalizeEmail";
 import { decryptMfaSecret, isMfaRequired, verifyTotp } from "@/lib/mfa";
-import { RETIRED_DEFAULT_PASSWORDS } from "@/lib/passwordTokens";
 import { users } from "./lib/db/schema";
 
 // Sent back to the login form (as result.code) to ask for, or reject, the
@@ -19,11 +18,6 @@ class MfaCodeRequired extends CredentialsSignin {
 }
 class MfaCodeInvalid extends CredentialsSignin {
   code = "mfa_invalid";
-}
-// The password was right, but it's a retired shared default (e.g. the old
-// patient-portal "Password1"), so the owner must choose a new one first.
-class PasswordResetRequired extends CredentialsSignin {
-  code = "password_reset_required";
 }
 
 // Failed-login lockout: after LOCKOUT_THRESHOLD failures for an email within
@@ -101,18 +95,6 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
             details: { reason: "invalid_password" },
           });
           return null;
-        }
-
-        if (RETIRED_DEFAULT_PASSWORDS.has(credentials.password as string)) {
-          void logAudit({
-            organisationId: user.organisationId,
-            userId: user.id,
-            userEmail: user.email,
-            action: "login.failure",
-            entityType: "auth",
-            details: { reason: "retired_default_password" },
-          });
-          throw new PasswordResetRequired();
         }
 
         // Two-step sign-in, once the user has set it up.
