@@ -4,11 +4,6 @@ import crypto from "crypto";
 // 30-second steps, HMAC-SHA1), the scheme Google Authenticator, Microsoft
 // Authenticator and Authy all use. Server-only.
 
-/** Who must use two-step sign-in. Everyone else may turn it on. */
-export function isMfaRequired(roleName: string | null | undefined, isPlatformAdmin: boolean): boolean {
-  return isPlatformAdmin || /super\s*admin/i.test(roleName ?? "");
-}
-
 // ── Base32 (RFC 4648), the format authenticator apps expect ──
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 

@@ -7,8 +7,7 @@ import { db } from "./lib/db";
 import { auditLogs } from "./lib/db/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { normalizeEmail } from "@/lib/utils/normalizeEmail";
-import { decryptMfaSecret, isMfaRequired, verifyTotp } from "@/lib/mfa";
-import { users } from "./lib/db/schema";
+import { decryptMfaSecret, verifyTotp } from "@/lib/mfa";
 
 // Sent back to the login form (as result.code) to ask for, or reject, the
 // authenticator-app code. Neither reveals anything before the password
@@ -40,7 +39,7 @@ async function recentLoginFailures(email: string): Promise<number> {
   return row?.n ?? 0;
 }
 
-export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
+export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
   providers: [
     Credentials({
@@ -140,28 +139,8 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           patientId: user.patientId ?? null,
           organisationId: user.organisationId,
           isPlatformAdmin: user.isPlatformAdmin ?? false,
-          // Superadmins without two-step sign-in are sent to set it up
-          // before they can use anything else (see auth.config.ts).
-          mfaSetupRequired: !user.mfaEnabledAt && isMfaRequired(user.roleName, user.isPlatformAdmin ?? false),
         };
       },
     }),
   ],
-  callbacks: {
-    ...authConfig.callbacks,
-    async jwt(params) {
-      const token = await authConfig.callbacks.jwt(params);
-      // After setting up two-step sign-in the client calls update(); the
-      // flag is re-read from the database, never taken from the client.
-      if (params.trigger === "update" && token.mfaSetupRequired && token.id) {
-        const [row] = await db
-          .select({ mfaEnabledAt: users.mfaEnabledAt })
-          .from(users)
-          .where(eq(users.id, Number(token.id)))
-          .limit(1);
-        if (row?.mfaEnabledAt) token.mfaSetupRequired = false;
-      }
-      return token;
-    },
-  },
 });

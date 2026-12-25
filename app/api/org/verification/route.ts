@@ -4,8 +4,7 @@ import { db } from "@/lib/db";
 import { organisations } from "@/lib/db/schema";
 import { requireAuth } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
-import { isMfaRequired } from "@/lib/mfa";
-import { getFacilityVerification } from "@/lib/facilityVerification";
+import { canSubmitVerification, getFacilityVerification } from "@/lib/facilityVerification";
 
 /**
  * The signed-in user's facility verification.
@@ -19,15 +18,14 @@ export async function GET() {
   const { orgId, roleName, isPlatformAdmin } = authz.ctx;
   const v = await getFacilityVerification(orgId);
   if (!v) return NextResponse.json({ error: "Facility not found" }, { status: 404 });
-  return NextResponse.json({ ...v, canSubmit: isMfaRequired(roleName, isPlatformAdmin) });
+  return NextResponse.json({ ...v, canSubmit: canSubmitVerification(roleName, isPlatformAdmin) });
 }
 
 export async function POST(request: NextRequest) {
   const authz = await requireAuth();
   if (authz.error) return authz.error;
   const { orgId, userId, userEmail, roleName, isPlatformAdmin } = authz.ctx;
-  // Same group as those who must use two-step sign-in: the facility's owners.
-  if (!isMfaRequired(roleName, isPlatformAdmin)) {
+  if (!canSubmitVerification(roleName, isPlatformAdmin)) {
     return NextResponse.json({ error: "Only a Superadmin can submit the facility's details." }, { status: 403 });
   }
 

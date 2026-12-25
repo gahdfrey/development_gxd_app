@@ -13,7 +13,7 @@ type Me = {
   userrole: string | null;
   departmentName: string | null;
 };
-type MfaStatus = { enabled: boolean; required: boolean };
+type MfaStatus = { enabled: boolean };
 
 const inputClass =
   "w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
@@ -103,7 +103,6 @@ export default function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-gray-600">
             {mfa?.enabled ? "On. You enter a code from your phone when you sign in." : "Off. Add a code from your phone to protect your account."}
-            {mfa?.required && !mfa.enabled ? " Required for your role." : ""}
           </p>
           <Link href="/settings/security" className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">
             {mfa?.enabled ? "Manage" : "Set up"}

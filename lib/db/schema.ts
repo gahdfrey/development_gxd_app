@@ -155,7 +155,7 @@ export const users = pgTable("users", {
   workerRegistryId: text("worker_registry_id"),
   // Two-step sign-in (TOTP authenticator app). The secret is only trusted
   // once mfaEnabledAt is set, i.e. after the user proved it with a code.
-  // Required for Superadmins and platform admins (lib/mfa.ts).
+  // Optional for everyone.
   mfaSecret: text("mfa_secret"),
   mfaEnabledAt: timestamp("mfa_enabled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
