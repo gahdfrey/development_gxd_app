@@ -1,15 +1,13 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
 
-type MfaStatus = { enabled: boolean; required: boolean };
+type MfaStatus = { enabled: boolean };
 
-function SecuritySettings() {
-  const forced = useSearchParams().get("required") === "1";
+export default function SecuritySettingsPage() {
   const { data, mutate } = useSWR<MfaStatus>("/api/user/mfa", fetcher);
   const [setup, setSetup] = useState<{ secret: string; qrDataUrl: string } | null>(null);
   const [code, setCode] = useState("");
@@ -82,13 +80,6 @@ function SecuritySettings() {
         </p>
       </div>
 
-      {forced && !data?.enabled && !done && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Your role has full access to your facility&apos;s records, so two-step sign-in is required. Set it up
-          below to continue using CareVault.
-        </div>
-      )}
-
       {done && (
         <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
           Two-step sign-in is on. You&apos;ll be asked for a code each time you sign in.{" "}
@@ -102,21 +93,14 @@ function SecuritySettings() {
         ) : data.enabled ? (
           <div className="space-y-4">
             <p className="text-sm font-semibold text-green-700">● On</p>
-            {data.required ? (
-              <p className="text-sm text-gray-600">
-                It&apos;s required for your role, so it can&apos;t be turned off. If you lose your phone, ask a platform
-                administrator to reset it.
-              </p>
-            ) : (
-              <form onSubmit={disable} className="space-y-3">
-                <p className="text-sm text-gray-600">To turn it off, confirm your password and a current code.</p>
-                <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
-                <input inputMode="numeric" maxLength={6} placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className={inputClass} />
-                <button type="submit" disabled={busy} className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60">
-                  Turn off
-                </button>
-              </form>
-            )}
+            <form onSubmit={disable} className="space-y-3">
+              <p className="text-sm text-gray-600">To turn it off, confirm your password and a current code.</p>
+              <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
+              <input inputMode="numeric" maxLength={6} placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className={inputClass} />
+              <button type="submit" disabled={busy} className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60">
+                Turn off
+              </button>
+            </form>
           </div>
         ) : setup ? (
           <form onSubmit={confirm} className="space-y-4">
@@ -146,13 +130,5 @@ function SecuritySettings() {
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
       </div>
     </div>
-  );
-}
-
-export default function SecuritySettingsPage() {
-  return (
-    <Suspense fallback={null}>
-      <SecuritySettings />
-    </Suspense>
   );
 }

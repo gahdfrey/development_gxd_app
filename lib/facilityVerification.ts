@@ -41,3 +41,8 @@ export async function patientRegistrationBlockedReason(orgId: number): Promise<s
     ? "Your facility's details are being reviewed. You can register patients once CareVault has verified your facility."
     : "Your facility must be verified before you can register patients. A Superadmin can submit your facility's registration details under Settings → Facility verification.";
 }
+
+/** Who may submit the facility's details for verification. */
+export function canSubmitVerification(roleName: string | null | undefined, isPlatformAdmin: boolean): boolean {
+  return isPlatformAdmin || /super\s*admin/i.test(roleName ?? "");
+}

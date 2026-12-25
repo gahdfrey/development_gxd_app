@@ -35,7 +35,7 @@ export default function SecurityPage() {
           items={[
             "Passwords must be at least 12 characters and are stored only as one-way hashes.",
             "After repeated failed sign-ins, the account is locked for 15 minutes.",
-            "Superadmins must use two-step sign-in with an authenticator app. Other users can turn it on.",
+            "Anyone can turn on two-step sign-in with an authenticator app.",
             "Sessions end after an 8-hour shift.",
             "Password reset links are single-use and expire after 30 minutes.",
           ]}
